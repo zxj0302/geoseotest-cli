@@ -13,6 +13,7 @@
     "url": "https://github.com/zxj0302/geoseotest-cli/issues"
   },
   "bin": {
+    "geoseotest-cli": "./bin/geoseotest.mjs",
     "geoseotest": "./bin/geoseotest.mjs",
     "geoseotest-mcp": "./bin/geoseotest-mcp.mjs"
   },
