@@ -86,8 +86,20 @@ export const TOOLS = [
   },
 ];
 
+function parseStrictBool(val, fieldName, fallback) {
+  if (val === undefined) return fallback;
+  if (typeof val === "boolean") return val;
+  throw new Error(`Invalid boolean for '${fieldName}': expected true or false.`);
+}
+
 export async function handleMcpRequest(msg, options = {}) {
-  if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") {
+  if (
+    !msg ||
+    typeof msg !== "object" ||
+    msg.jsonrpc !== "2.0" ||
+    typeof msg.method !== "string" ||
+    !msg.method.trim()
+  ) {
     return {
       jsonrpc: "2.0",
       id: msg?.id ?? null,
@@ -95,18 +107,14 @@ export async function handleMcpRequest(msg, options = {}) {
     };
   }
 
-  // Notifications have no id and expect no response
-  if (msg.id === undefined || msg.id === null) {
-    if (msg.method === "notifications/initialized" || msg.method === "notifications/cancelled") {
-      return null;
-    }
-  }
-
+  // Notifications have no id and expect no response per JSON-RPC 2.0
+  const isNotification = msg.id === undefined;
   const id = msg.id ?? null;
 
   try {
     switch (msg.method) {
       case "initialize":
+        if (isNotification) return null;
         return {
           jsonrpc: "2.0",
           id,
@@ -121,12 +129,15 @@ export async function handleMcpRequest(msg, options = {}) {
         };
 
       case "ping":
+        if (isNotification) return null;
         return { jsonrpc: "2.0", id, result: {} };
 
       case "tools/list":
+        if (isNotification) return null;
         return { jsonrpc: "2.0", id, result: { tools: TOOLS } };
 
       case "tools/call": {
+        if (isNotification) return null;
         const name = msg.params?.name;
         const args = msg.params?.arguments ?? {};
         const origin = options.origin;
@@ -134,10 +145,12 @@ export async function handleMcpRequest(msg, options = {}) {
         try {
           let text;
           if (name === "geoseotest_audit") {
+            const fresh = parseStrictBool(args.fresh, "fresh", true);
+            const save = parseStrictBool(args.save, "save", false);
             const data = await runAudit({
               url: args.url,
-              fresh: args.fresh ?? true,
-              save: args.save ?? false,
+              fresh,
+              save,
               origin,
             });
             text = formatAuditMarkdown(data, { origin });
@@ -148,10 +161,11 @@ export async function handleMcpRequest(msg, options = {}) {
             const data = await runLlmsTxtCheck({ url: args.url, origin });
             text = formatLlmsMarkdown(data);
           } else if (name === "geoseotest_compare") {
+            const save = parseStrictBool(args.save, "save", false);
             const data = await runCompare({
               urlA: args.urlA,
               urlB: args.urlB,
-              save: args.save ?? false,
+              save,
               origin,
             });
             text = formatCompareMarkdown(data, { origin });
@@ -189,7 +203,7 @@ export async function handleMcpRequest(msg, options = {}) {
       }
 
       default:
-        if (id === null) return null;
+        if (isNotification) return null;
         return {
           jsonrpc: "2.0",
           id,
@@ -197,6 +211,7 @@ export async function handleMcpRequest(msg, options = {}) {
         };
     }
   } catch (err) {
+    if (isNotification) return null;
     return {
       jsonrpc: "2.0",
       id,
@@ -213,7 +228,7 @@ export function startMcpServer(options = {}) {
   const output = options.output ?? process.stdout;
   const rl = createInterface({ input, crlfDelay: Infinity });
 
-  let queue = Promise.resolve();
+  const inFlight = new Set();
   let closed = false;
   let resolveDone;
   const done = new Promise((resolve) => {
@@ -244,15 +259,20 @@ export function startMcpServer(options = {}) {
   };
 
   rl.on("line", (line) => {
-    queue = queue.then(() => handleLine(line)).catch((err) => {
-      process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
-    });
+    const task = handleLine(line)
+      .catch((err) => {
+        process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+      })
+      .finally(() => {
+        inFlight.delete(task);
+      });
+    inFlight.add(task);
   });
 
   rl.on("close", () => {
     if (closed) return;
     closed = true;
-    queue.finally(() => resolveDone());
+    Promise.allSettled([...inFlight]).finally(() => resolveDone());
   });
 
   return { rl, done };

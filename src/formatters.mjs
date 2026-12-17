@@ -160,16 +160,29 @@ export function formatBotsText(data, opts = {}) {
       `${a.bold("Live HTTP Probes")} (${lhp.aiSearchHttpAllowed ?? 0}/${lhp.aiSearchHttpTotal ?? 0} AI search allowed; WAF mismatches: ${mismatchCount > 0 ? a.red(String(mismatchCount)) : a.green("0")})`,
     );
     for (const p of probes) {
-      const statusLabel = p.ok ? a.green(`HTTP ${p.status}`) : a.red(`HTTP ${p.status ?? "ERR"}`);
+      const hasValidStatus = typeof p.status === "number" && p.status > 0;
+      const statusLabel = !hasValidStatus
+        ? a.red("ERR")
+        : p.ok
+          ? a.green(`HTTP ${p.status}`)
+          : a.red(`HTTP ${p.status}`);
+      const robotsLabel =
+        p.robotsAllowed === null || p.robotsAllowed === undefined
+          ? "unknown"
+          : p.robotsAllowed
+            ? "allow"
+            : "block";
       const wafTag = p.wafBlocked
         ? a.red(` [WAF BLOCKED${p.wafProvider ? `: ${p.wafProvider}` : ""}]`)
         : "";
       const mismatchTag =
         p.discrepancy && p.discrepancy !== "none" ? a.yellow(` (${p.discrepancy})`) : "";
       lines.push(
-        `  ${p.bot.padEnd(18)} robots=${p.robotsAllowed ? "allow" : "block"}  live=${statusLabel}${wafTag}${mismatchTag}`,
+        `  ${p.bot.padEnd(18)} robots=${robotsLabel.padEnd(7)}  live=${statusLabel}${wafTag}${mismatchTag}`,
       );
     }
+  } else {
+    lines.push("", `${a.bold("Live HTTP Probes")}: ${a.dim("N/A")}`);
   }
   return lines.join("\n");
 }
@@ -179,13 +192,14 @@ export function formatBotsMarkdown(data) {
   const s = r.summary ?? {};
   const lhp = r.liveHttpProbes ?? {};
   const probes = Array.isArray(lhp.probes) ? lhp.probes : [];
+  const mismatchDisplay = probes.length > 0 ? `**${lhp.wafMismatchCount ?? 0}**` : "N/A";
 
   const lines = [
     `### GeoSeoTest AI Bot & WAF Check: \`${r.url || ""}\``,
     "",
     `- **\`robots.txt\`:** ${r.found ? "found" : "not found"} (HTTP \`${r.status ?? "—"}\`, score **${s.score ?? 0}/100**)`,
     `- **Rules:** AI Search \`${s.aiSearchAllowed ?? 0}/${s.aiSearchTotal ?? 0}\`, AI Training \`${s.aiTrainingAllowed ?? 0}/${s.aiTrainingTotal ?? 0}\`, Search \`${s.searchAllowed ?? 0}/${s.searchTotal ?? 0}\``,
-    `- **Silent WAF Mismatches:** **${lhp.wafMismatchCount ?? 0}**`,
+    `- **Silent WAF Mismatches:** ${mismatchDisplay}`,
   ];
 
   if (probes.length > 0) {
@@ -196,12 +210,27 @@ export function formatBotsMarkdown(data) {
     );
     for (const p of probes) {
       const wafCol = p.wafBlocked ? `Yes${p.wafProvider ? ` (${p.wafProvider})` : ""}` : "No";
+      const robotsCol =
+        p.robotsAllowed === null || p.robotsAllowed === undefined
+          ? "Unknown"
+          : p.robotsAllowed
+            ? "Allow"
+            : "Block";
+      const statusCol = typeof p.status === "number" && p.status > 0 ? String(p.status) : "ERR";
       lines.push(
-        `| \`${p.bot}\` | ${p.category} | ${p.robotsAllowed ? "Allow" : "Block"} | \`${p.status ?? "ERR"}\` | ${wafCol} | ${p.discrepancy || "none"} |`,
+        `| \`${p.bot}\` | ${p.category} | ${robotsCol} | \`${statusCol}\` | ${wafCol} | ${p.discrepancy || "none"} |`,
       );
     }
   }
   return lines.join("\n");
+}
+
+function formatFullLlmsSize(llmsFullTxt) {
+  if (!llmsFullTxt?.found) return null;
+  if (typeof llmsFullTxt.byteLength === "number" && llmsFullTxt.byteLength > 0) {
+    return `${(llmsFullTxt.byteLength / 1024).toFixed(1)} KB`;
+  }
+  return null;
 }
 
 export function formatLlmsText(data, opts = {}) {
@@ -209,6 +238,7 @@ export function formatLlmsText(data, opts = {}) {
   const r = data?.result ?? data ?? {};
   const links = Array.isArray(r.links) ? r.links : [];
   const issues = Array.isArray(r.issues) ? r.issues : [];
+  const fullSize = formatFullLlmsSize(r.llmsFullTxt);
 
   const output = [
     `${a.bold("GeoSeoTest /llms.txt Validation")} ${a.dim("·")} ${r.url || ""}`,
@@ -216,13 +246,15 @@ export function formatLlmsText(data, opts = {}) {
     `  Spec Compliant: ${r.specCompliant ? a.green("yes") : a.red("no")}`,
     `  Score:          ${formatScoreColor(a, r.score)}`,
     `  Links / Tokens: ${links.length} links / ~${r.estimatedTokens ?? 0} tokens`,
-    `  /llms-full.txt: ${r.llmsFullTxt?.found ? a.green(r.llmsFullTxt.estimatedTokens ? `found (~${r.llmsFullTxt.estimatedTokens} tokens)` : "found") : a.dim("not found")}`,
+    `  /llms-full.txt: ${r.llmsFullTxt?.found ? a.green(fullSize ? `found (${fullSize})` : "found") : a.dim("not found")}`,
   ];
 
   if (issues.length > 0) {
     output.push("", a.bold("Issues:"));
     for (const iss of issues) {
-      output.push(`  - [${iss.severity || "warn"}] ${iss.en || iss.message || JSON.stringify(iss)}`);
+      const tag = iss.code ? `[${iss.code}] ` : "";
+      const text = iss.en || iss.zh || iss.message || JSON.stringify(iss);
+      output.push(`  - ${tag}${text}`);
     }
   }
   return output.join("\n");
@@ -232,6 +264,7 @@ export function formatLlmsMarkdown(data) {
   const r = data?.result ?? data ?? {};
   const links = Array.isArray(r.links) ? r.links : [];
   const issues = Array.isArray(r.issues) ? r.issues : [];
+  const fullSize = formatFullLlmsSize(r.llmsFullTxt);
 
   const output = [
     `### GeoSeoTest \`/llms.txt\` Validation: \`${r.url || ""}\``,
@@ -240,13 +273,15 @@ export function formatLlmsMarkdown(data) {
     `- **Spec Compliant:** ${r.specCompliant ? "Yes" : "No"}`,
     `- **Score:** **${r.score ?? 0}/100**`,
     `- **Links / Tokens:** ${links.length} links (~${r.estimatedTokens ?? 0} tokens)`,
-    `- **\`/llms-full.txt\`:** ${r.llmsFullTxt?.found ? (r.llmsFullTxt.estimatedTokens ? `Found (~${r.llmsFullTxt.estimatedTokens} tokens)` : "Found") : "Not found"}`,
+    `- **\`/llms-full.txt\`:** ${r.llmsFullTxt?.found ? (fullSize ? `Found (${fullSize})` : "Found") : "Not found"}`,
   ];
 
   if (issues.length > 0) {
     output.push("", "#### Issues", "");
     for (const iss of issues) {
-      output.push(`- **${iss.severity || "warn"}:** ${iss.en || iss.message || JSON.stringify(iss)}`);
+      const prefix = iss.code ? `\`${iss.code}\`: ` : "";
+      const text = iss.en || iss.zh || iss.message || JSON.stringify(iss);
+      output.push(`- ${prefix}${text}`);
     }
   }
   return output.join("\n");

@@ -72,23 +72,28 @@ export function parseCliArgs(argv) {
     else if (arg === "--markdown") flags.markdown = true;
     else if (arg === "--min-score") {
       const next = argv[++i];
-      const num = Number(next);
-      if (next === undefined || !Number.isFinite(num) || num < 0 || num > 100) {
+      const trimmed = next === undefined ? "" : next.trim();
+      const num = Number(trimmed);
+      if (!trimmed || !Number.isFinite(num) || num < 0 || num > 100) {
         throw new Error(`Invalid --min-score value: ${next ?? "(missing)"}`);
       }
       flags.minScore = num;
     } else if (arg.startsWith("--min-score=")) {
-      const num = Number(arg.slice("--min-score=".length));
-      if (!Number.isFinite(num) || num < 0 || num > 100) {
+      const trimmed = arg.slice("--min-score=".length).trim();
+      const num = Number(trimmed);
+      if (!trimmed || !Number.isFinite(num) || num < 0 || num > 100) {
         throw new Error(`Invalid --min-score value: ${arg}`);
       }
       flags.minScore = num;
     } else if (arg === "--origin") {
       const next = argv[++i];
-      if (!next) throw new Error("Missing value for --origin");
-      flags.origin = next;
+      const trimmed = next === undefined ? "" : next.trim();
+      if (!trimmed) throw new Error("Missing value for --origin");
+      flags.origin = trimmed;
     } else if (arg.startsWith("--origin=")) {
-      flags.origin = arg.slice("--origin=".length);
+      const trimmed = arg.slice("--origin=".length).trim();
+      if (!trimmed) throw new Error("Missing value for --origin");
+      flags.origin = trimmed;
     } else if (arg.startsWith("-")) {
       throw new Error(`Unknown option: ${arg}`);
     } else {
@@ -176,7 +181,8 @@ export async function runCli(argv, io = {}) {
       const lhp = r.liveHttpProbes ?? {};
       const probes = Array.isArray(lhp.probes) ? lhp.probes : [];
       const wafBlocked =
-        (lhp.wafMismatchCount ?? 0) > 0 || probes.some((p) => Boolean(p.wafBlocked));
+        (lhp.wafMismatchCount ?? 0) > 0 ||
+        probes.some((p) => p.category === "ai-search" && Boolean(p.wafBlocked));
       if (flags.failOnWafBlock && wafBlocked) {
         stderr.write("Gate failed: live WAF block or mismatch detected for AI bots\n");
         return 1;

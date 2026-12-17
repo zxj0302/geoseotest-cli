@@ -1,10 +1,17 @@
 export const DEFAULT_ORIGIN = "https://geoseotest.com";
-export const VERSION = "1.0.2";
+export const VERSION = "1.0.3";
 
 export function resolveOrigin(origin) {
-  const raw = (origin || process.env.GEOSEOTEST_ORIGIN || DEFAULT_ORIGIN).trim();
-  const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-  const parsed = new URL(withScheme);
+  const fromArg = typeof origin === "string" ? origin.trim() : "";
+  const fromEnv =
+    typeof process.env.GEOSEOTEST_ORIGIN === "string" ? process.env.GEOSEOTEST_ORIGIN.trim() : "";
+  const raw = fromArg || fromEnv || DEFAULT_ORIGIN;
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw);
+  const candidate = hasScheme ? raw : `https://${raw}`;
+  const parsed = new URL(candidate);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Unsupported origin protocol: ${parsed.protocol}`);
+  }
   return parsed.origin.replace(/\/+$/, "");
 }
 
@@ -72,7 +79,11 @@ async function postJson(path, body, options = {}) {
       (parsed && (parsed.error || parsed.message)) ||
       rawText.slice(0, 240) ||
       res.statusText;
-    throw new Error(`HTTP ${res.status} from ${endpoint}: ${serverMsg}`);
+    const detailsText =
+      parsed && parsed.details !== undefined
+        ? ` (${typeof parsed.details === "string" ? parsed.details : JSON.stringify(parsed.details)})`
+        : "";
+    throw new Error(`HTTP ${res.status} from ${endpoint}: ${serverMsg}${detailsText}`);
   }
 
   if (!parsed || typeof parsed !== "object") {

@@ -16,10 +16,27 @@ function parseBool(val, fallback = false) {
   return String(val).trim().toLowerCase() === "true";
 }
 
+function parseMinScore(raw) {
+  if (raw === undefined || raw === null) return 0;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return 0;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num < 0 || num > 100) {
+    throw new Error(`Invalid min-score value: '${trimmed}'. Expected a number between 0 and 100.`);
+  }
+  return num;
+}
+
 function writeGithubOutput(outputs, env = process.env) {
   const outputPath = env.GITHUB_OUTPUT;
   if (!outputPath) return;
-  const lines = Object.entries(outputs).map(([k, v]) => `${k}=${String(v ?? "")}`);
+  const lines = Object.entries(outputs).map(([k, v]) => {
+    const str = String(v ?? "");
+    if (str.includes("\n") || str.includes("\r")) {
+      return `${k}<<__GEOSEO_EOF__\n${str}\n__GEOSEO_EOF__`;
+    }
+    return `${k}=${str}`;
+  });
   appendFileSync(outputPath, `${lines.join("\n")}\n`, "utf8");
 }
 
@@ -35,7 +52,7 @@ export async function runAction(env = process.env) {
     throw new Error("Missing required input: url");
   }
   const command = (env.INPUT_COMMAND || "audit").trim().toLowerCase();
-  const minScore = Number(env.INPUT_MIN_SCORE || "0");
+  const minScore = parseMinScore(env.INPUT_MIN_SCORE);
   const failOnError = parseBool(env.INPUT_FAIL_ON_ERROR, false);
   const failOnWafBlock = parseBool(env.INPUT_FAIL_ON_WAF_BLOCK, false);
   const saveReport = parseBool(env.INPUT_SAVE_REPORT, false);
@@ -48,8 +65,13 @@ export async function runAction(env = process.env) {
     const sc = r.scores ?? {};
     const checks = Array.isArray(r.checks) ? r.checks : [];
     const failingChecks = checks.filter((c) => c.status === "fail").length;
-    const wafProbeCheck = checks.find((c) => c.id === "ai-bot-http-probes");
-    const wafMismatches = wafProbeCheck && wafProbeCheck.status === "fail" ? 1 : 0;
+    const probeSummary = r.evidence?.aiBotHttpProbes;
+    const probeCheck = checks.find((c) => c.id === "ai-bot-http-probe");
+    const wafMismatches =
+      probeSummary?.wafMismatchCount ?? probeCheck?.evidence?.wafMismatchCount ?? 0;
+    const aiSearchWafBlocked = (probeSummary?.probes ?? []).some(
+      (p) => p.category === "ai-search" && Boolean(p.wafBlocked),
+    );
     const links = extractReportLinks(data, origin);
 
     console.log(formatAuditText(data, { color: false, origin }));
@@ -69,12 +91,16 @@ export async function runAction(env = process.env) {
       env,
     );
 
-    if (Number.isFinite(minScore) && minScore > 0 && Number(sc.overall ?? 0) < minScore) {
+    if (minScore > 0 && Number(sc.overall ?? 0) < minScore) {
       console.error(`Gate failed: overall score ${sc.overall ?? 0} is below min-score ${minScore}.`);
       return 1;
     }
     if (failOnError && failingChecks > 0) {
       console.error(`Gate failed: ${failingChecks} diagnostic check(s) failed.`);
+      return 1;
+    }
+    if (failOnWafBlock && (wafMismatches > 0 || aiSearchWafBlocked)) {
+      console.error("Gate failed: live WAF block or mismatch detected for AI search bots.");
       return 1;
     }
     return 0;
@@ -86,7 +112,8 @@ export async function runAction(env = process.env) {
     const lhp = r.liveHttpProbes ?? {};
     const probes = Array.isArray(lhp.probes) ? lhp.probes : [];
     const wafBlocked =
-      (lhp.wafMismatchCount ?? 0) > 0 || probes.some((p) => Boolean(p.wafBlocked));
+      (lhp.wafMismatchCount ?? 0) > 0 ||
+      probes.some((p) => p.category === "ai-search" && Boolean(p.wafBlocked));
 
     console.log(formatBotsText(data, { color: false }));
     writeStepSummary(formatBotsMarkdown(data), env);

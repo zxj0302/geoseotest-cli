@@ -8,26 +8,55 @@ import { PassThrough } from "node:stream";
 import { after, before, describe, it } from "node:test";
 import { runCli } from "../bin/geoseotest.mjs";
 import { runAction } from "../src/action-runner.mjs";
-import { normalizeUrl } from "../src/client.mjs";
+import { normalizeUrl, resolveOrigin } from "../src/client.mjs";
+import { formatBotsMarkdown, formatBotsText } from "../src/formatters.mjs";
 import { handleMcpRequest, startMcpServer } from "../src/mcp-server.mjs";
 
 const MOCK_AUDIT = {
   result: {
+    kind: "audit",
     url: "https://example.com/",
     finalUrl: "https://example.com/",
     scores: {
       overall: 84,
       technicalSeo: 95,
-      aiCrawlerAccess: 100,
+      aiCrawlerAccess: 82,
       structuredData: 75,
-      contentCitability: 72,
+      contentCitability: 80,
     },
     evidence: {
       http: { status: 200, ttfbMs: 42 },
+      aiBotHttpProbes: {
+        targetUrl: "https://example.com/",
+        probedAt: "2026-12-17T12:00:00.000Z",
+        aiSearchHttpAllowed: 2,
+        aiSearchHttpTotal: 3,
+        wafMismatchCount: 1,
+        wafDetected: true,
+        probes: [
+          {
+            bot: "OAI-SearchBot",
+            category: "ai-search",
+            status: 403,
+            ok: false,
+            wafBlocked: true,
+            wafProvider: "Cloudflare WAF",
+            robotsAllowed: true,
+            discrepancy: "waf-blocked-despite-robots-allow",
+          },
+        ],
+      },
     },
     checks: [
       { id: "http-status", status: "pass", score: 100, detail: "HTTP 200 OK" },
-      { id: "schema-graph", status: "warn", score: 75, detail: "Missing WebSite potentialAction" },
+      { id: "json-ld-schema", status: "warn", score: 75, detail: "Missing WebSite potentialAction" },
+      {
+        id: "ai-bot-http-probe",
+        status: "warn",
+        score: 67,
+        detail: "1 AI search bot blocked by WAF despite robots.txt allow",
+        evidence: { wafMismatchCount: 1 },
+      },
     ],
   },
   report: {
@@ -53,10 +82,11 @@ const MOCK_ROBOTS_WAF_BLOCK = {
     },
     liveHttpProbes: {
       targetUrl: "https://blocked.example/",
-      aiSearchHttpAllowed: 2,
+      probedAt: "2026-12-17T12:00:00.000Z",
+      aiSearchHttpAllowed: 1,
       aiSearchHttpTotal: 3,
       wafMismatchCount: 1,
-      wafDetected: "Cloudflare WAF",
+      wafDetected: true,
       probes: [
         {
           bot: "OAI-SearchBot",
@@ -64,18 +94,29 @@ const MOCK_ROBOTS_WAF_BLOCK = {
           status: 403,
           ok: false,
           wafBlocked: true,
-          wafProvider: "Cloudflare",
+          wafProvider: "Cloudflare WAF",
           robotsAllowed: true,
-          discrepancy: "robots_allowed_but_http_blocked",
+          discrepancy: "waf-blocked-despite-robots-allow",
         },
         {
           bot: "PerplexityBot",
           category: "ai-search",
-          status: 200,
-          ok: true,
+          status: 0,
+          ok: false,
           wafBlocked: false,
           wafProvider: null,
-          robotsAllowed: true,
+          robotsAllowed: null,
+          discrepancy: "none",
+          error: "timeout",
+        },
+        {
+          bot: "GPTBot",
+          category: "ai-training",
+          status: 403,
+          ok: false,
+          wafBlocked: true,
+          wafProvider: "Cloudflare WAF",
+          robotsAllowed: false,
           discrepancy: "none",
         },
       ],
@@ -92,8 +133,19 @@ const MOCK_LLMS = {
     score: 65,
     links: [{ title: "Docs", url: "https://example.com/docs" }],
     estimatedTokens: 120,
-    llmsFullTxt: { found: false },
-    issues: [{ severity: "warn", en: "Missing blockquote summary after H1." }],
+    llmsFullTxt: {
+      url: "https://example.com/llms-full.txt",
+      found: true,
+      status: 200,
+      byteLength: 15360,
+    },
+    issues: [
+      {
+        code: "MISSING_BLOCKQUOTE",
+        en: "Missing blockquote summary after H1.",
+        zh: "H1 标题后缺少摘要引用块。",
+      },
+    ],
   },
 };
 
@@ -124,6 +176,7 @@ function makeBufferStream() {
 describe("geoseotest-cli unit & integration tests", () => {
   let server;
   let origin;
+  let recordedRequests = [];
 
   before(async () => {
     server = http.createServer(async (req, res) => {
@@ -131,6 +184,7 @@ describe("geoseotest-cli unit & integration tests", () => {
       for await (const c of req) chunks.push(c);
       const raw = Buffer.concat(chunks).toString("utf8");
       const body = raw ? JSON.parse(raw) : {};
+      recordedRequests.push({ path: req.url, body });
 
       if (body.url === "https://rate-limit.example/" || body.url === "https://rate-limit.example") {
         res.writeHead(429, { "content-type": "application/json", "retry-after": "12" });
@@ -138,12 +192,20 @@ describe("geoseotest-cli unit & integration tests", () => {
         return;
       }
 
+      if (body.url === "https://bad-input.example/") {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Validation failed", code: "VALIDATION_ERROR", details: { url: "Invalid URL" } }));
+        return;
+      }
+
       res.writeHead(200, { "content-type": "application/json" });
       if (req.url === "/api/audit") {
         res.end(JSON.stringify(MOCK_AUDIT));
       } else if (req.url === "/api/tools/robots-txt") {
+        assert.equal(body.action, "analyze");
         res.end(JSON.stringify(MOCK_ROBOTS_WAF_BLOCK));
       } else if (req.url === "/api/tools/llms-txt") {
+        assert.equal(body.action, "validate");
         res.end(JSON.stringify(MOCK_LLMS));
       } else if (req.url === "/api/compare") {
         res.end(JSON.stringify(MOCK_COMPARE));
@@ -162,13 +224,37 @@ describe("geoseotest-cli unit & integration tests", () => {
     await new Promise((resolve) => server.close(resolve));
   });
 
-  it("normalizes bare domains and validates protocols", () => {
+  it("normalizes bare domains and validates origin/protocol edge cases", () => {
     assert.equal(normalizeUrl("example.com"), "https://example.com/");
     assert.equal(normalizeUrl("http://example.com/docs"), "http://example.com/docs");
     assert.throws(() => normalizeUrl("ftp://example.com"), /Unsupported URL protocol/);
+
+    const prevEnv = process.env.GEOSEOTEST_ORIGIN;
+    try {
+      process.env.GEOSEOTEST_ORIGIN = "   ";
+      assert.equal(resolveOrigin(undefined), "https://geoseotest.com");
+      assert.throws(() => resolveOrigin("ftp://bad.example"), /Unsupported origin protocol/);
+    } finally {
+      if (prevEnv === undefined) delete process.env.GEOSEOTEST_ORIGIN;
+      else process.env.GEOSEOTEST_ORIGIN = prevEnv;
+    }
+  });
+
+  it("rejects empty --min-score and --origin flags instead of silently coercing", async () => {
+    for (const badArgs of [
+      ["audit", "example.com", "--min-score="],
+      ["audit", "example.com", "--min-score", "   "],
+      ["audit", "example.com", "--origin="],
+      ["audit", "example.com", "--origin", "   "],
+    ]) {
+      const err = makeBufferStream();
+      const code = await runCli(badArgs, { stdout: makeBufferStream(), stderr: err, color: false });
+      assert.equal(code, 2, `Expected exit 2 for ${badArgs.join(" ")}`);
+    }
   });
 
   it("runs CLI audit with score thresholds, report links, and markdown/json modes", async () => {
+    recordedRequests = [];
     const out1 = makeBufferStream();
     const err1 = makeBufferStream();
     const code1 = await runCli(["audit", "example.com", "--min-score", "80", "--save", "--origin", origin], {
@@ -177,6 +263,10 @@ describe("geoseotest-cli unit & integration tests", () => {
       color: false,
     });
     assert.equal(code1, 0);
+    assert.deepEqual(recordedRequests[0], {
+      path: "/api/audit",
+      body: { url: "https://example.com/", fresh: true, save: true },
+    });
     assert.match(out1.text(), /Overall:\s+84\/100/);
     assert.match(out1.text(), /\/en\/reports\/abc123def4567890/);
     assert.match(out1.text(), /\/api\/badge\/abc123def4567890\.svg/);
@@ -200,7 +290,7 @@ describe("geoseotest-cli unit & integration tests", () => {
     assert.equal(JSON.parse(outJson.text()).result.scores.overall, 84);
   });
 
-  it("detects live WAF blocks in bots command and enforces --fail-on-waf-block", async () => {
+  it("formats failed/null probes cleanly and enforces --fail-on-waf-block", async () => {
     const out = makeBufferStream();
     const err = makeBufferStream();
     const code = await runCli(["bots", "blocked.example", "--fail-on-waf-block", "--origin", origin], {
@@ -210,17 +300,34 @@ describe("geoseotest-cli unit & integration tests", () => {
     });
     assert.equal(code, 1);
     assert.match(out.text(), /OAI-SearchBot/);
-    assert.match(out.text(), /WAF BLOCKED: Cloudflare/);
+    assert.match(out.text(), /WAF BLOCKED: Cloudflare WAF/);
+    assert.match(out.text(), /PerplexityBot\s+robots=unknown\s+live=ERR/);
+    assert.doesNotMatch(out.text(), /HTTP 0/);
     assert.match(err.text(), /live WAF block/);
+
+    const mdOut = makeBufferStream();
+    await runCli(["bots", "blocked.example", "--markdown", "--origin", origin], {
+      stdout: mdOut,
+      stderr: makeBufferStream(),
+      color: false,
+    });
+    assert.match(mdOut.text(), /\| `PerplexityBot` \| ai-search \| Unknown \| `ERR` \|/);
+
+    const emptyProbes = { result: { url: "https://empty.example/robots.txt", found: false, status: 404, summary: {} } };
+    assert.match(formatBotsText(emptyProbes, { color: false }), /Live HTTP Probes: N\/A/);
+    assert.match(formatBotsMarkdown(emptyProbes), /Silent WAF Mismatches:\*\* N\/A/);
   });
 
-  it("enforces --strict on llms command and formats compare command", async () => {
+  it("formats llms issues with real LocalizedIssue code and llmsFullTxt byteLength", async () => {
+    const out = makeBufferStream();
     const llmsCode = await runCli(["llms", "example.com", "--strict", "--origin", origin], {
-      stdout: makeBufferStream(),
+      stdout: out,
       stderr: makeBufferStream(),
       color: false,
     });
     assert.equal(llmsCode, 1);
+    assert.match(out.text(), /\/llms-full\.txt: found \(15\.0 KB\)/);
+    assert.match(out.text(), /\[MISSING_BLOCKQUOTE\] Missing blockquote summary after H1\./);
 
     const cmpOut = makeBufferStream();
     const cmpCode = await runCli(["compare", "example.com", "competitor.example", "--markdown", "--origin", origin], {
@@ -232,30 +339,42 @@ describe("geoseotest-cli unit & integration tests", () => {
     assert.match(cmpOut.text(), /\| Overall \| 84 \| 70 \| \+14 \| A \|/);
   });
 
-  it("reports HTTP 429 rate-limit errors cleanly with exit code 2", async () => {
-    const err = makeBufferStream();
-    const code = await runCli(["audit", "rate-limit.example", "--origin", origin], {
+  it("surfaces 429 retry hints and 400 validation details with exit code 2", async () => {
+    const err429 = makeBufferStream();
+    const code429 = await runCli(["audit", "rate-limit.example", "--origin", origin], {
       stdout: makeBufferStream(),
-      stderr: err,
+      stderr: err429,
       color: false,
     });
-    assert.equal(code, 2);
-    assert.match(err.text(), /HTTP 429.*Retry after 12s/);
+    assert.equal(code429, 2);
+    assert.match(err429.text(), /HTTP 429.*Retry after 12s/);
+
+    const err400 = makeBufferStream();
+    const code400 = await runCli(["audit", "bad-input.example", "--origin", origin], {
+      stdout: makeBufferStream(),
+      stderr: err400,
+      color: false,
+    });
+    assert.equal(code400, 2);
+    assert.match(err400.text(), /HTTP 400.*Invalid URL/);
   });
 
-  it("handles MCP JSON-RPC initialize, tools/list, tools/call, and stdio stream", async () => {
-    const initRes = await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "initialize" }, { origin });
-    assert.equal(initRes.result.serverInfo.name, "geoseotest-mcp");
+  it("handles MCP JSON-RPC validation, notifications, strict booleans, and stdio stream", async () => {
+    const missingMethod = await handleMcpRequest({ jsonrpc: "2.0", id: 99 }, { origin });
+    assert.equal(missingMethod.error.code, -32600);
+
+    const notifReply = await handleMcpRequest({ jsonrpc: "2.0", method: "ping" }, { origin });
+    assert.equal(notifReply, null);
+
+    const badBool = await handleMcpRequest(
+      { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "geoseotest_audit", arguments: { url: "example.com", fresh: "false" } } },
+      { origin },
+    );
+    assert.equal(badBool.result.isError, true);
+    assert.match(badBool.result.content[0].text, /Invalid boolean/);
 
     const listRes = await handleMcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { origin });
     assert.equal(listRes.result.tools.length, 4);
-
-    const auditRes = await handleMcpRequest(
-      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "geoseotest_audit", arguments: { url: "example.com", save: true } } },
-      { origin },
-    );
-    assert.equal(auditRes.result.isError, false);
-    assert.match(auditRes.result.content[0].text, /\*\*84\/100\*\*/);
 
     const botsRes = await handleMcpRequest(
       { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "geoseotest_check_ai_bots", arguments: { url: "blocked.example" } } },
@@ -263,7 +382,6 @@ describe("geoseotest-cli unit & integration tests", () => {
     );
     assert.match(botsRes.result.content[0].text, /Silent WAF Mismatches:\*\* \*\*1\*\*/);
 
-    // End-to-end stdio stream test
     const input = new PassThrough();
     const output = new PassThrough();
     const lines = [];
@@ -279,28 +397,63 @@ describe("geoseotest-cli unit & integration tests", () => {
     assert.match(joined, /"id":11,"result":/);
   });
 
-  it("writes GITHUB_OUTPUT and GITHUB_STEP_SUMMARY in action-runner", async () => {
+  it("reports real waf-mismatches and enforces fail-on-waf-block + min-score validation in action-runner", async () => {
     const dir = mkdtempSync(join(tmpdir(), "geoseo-action-"));
     const outFile = join(dir, "github_output.txt");
     const summaryFile = join(dir, "github_summary.md");
     try {
-      const code = await runAction({
+      const passCode = await runAction({
         INPUT_URL: "https://example.com/",
         INPUT_COMMAND: "audit",
         INPUT_MIN_SCORE: "80",
         INPUT_FAIL_ON_ERROR: "true",
+        INPUT_FAIL_ON_WAF_BLOCK: "false",
         INPUT_SAVE_REPORT: "true",
         INPUT_FRESH: "true",
         INPUT_ORIGIN: origin,
         GITHUB_OUTPUT: outFile,
         GITHUB_STEP_SUMMARY: summaryFile,
       });
-      assert.equal(code, 0);
+      assert.equal(passCode, 0);
       const outputs = readFileSync(outFile, "utf8");
-      const summary = readFileSync(summaryFile, "utf8");
       assert.match(outputs, /overall-score=84/);
+      assert.match(outputs, /waf-mismatches=1/);
       assert.match(outputs, /badge-url=.*\/api\/badge\/abc123def4567890\.svg/);
-      assert.match(summary, /GeoSeoTest Audit/);
+
+      const wafFailCode = await runAction({
+        INPUT_URL: "https://example.com/",
+        INPUT_COMMAND: "audit",
+        INPUT_FAIL_ON_WAF_BLOCK: "true",
+        INPUT_ORIGIN: origin,
+      });
+      assert.equal(wafFailCode, 1);
+
+      const botsFailCode = await runAction({
+        INPUT_URL: "https://blocked.example/",
+        INPUT_COMMAND: "bots",
+        INPUT_FAIL_ON_WAF_BLOCK: "true",
+        INPUT_ORIGIN: origin,
+      });
+      assert.equal(botsFailCode, 1);
+
+      const llmsFailCode = await runAction({
+        INPUT_URL: "https://example.com/",
+        INPUT_COMMAND: "llms",
+        INPUT_FAIL_ON_ERROR: "true",
+        INPUT_ORIGIN: origin,
+      });
+      assert.equal(llmsFailCode, 1);
+
+      await assert.rejects(
+        () =>
+          runAction({
+            INPUT_URL: "https://example.com/",
+            INPUT_COMMAND: "audit",
+            INPUT_MIN_SCORE: "abc",
+            INPUT_ORIGIN: origin,
+          }),
+        /Invalid min-score value/,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
