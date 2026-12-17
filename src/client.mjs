@@ -1,5 +1,5 @@
 export const DEFAULT_ORIGIN = "https://geoseotest.com";
-export const VERSION = "1.0.0";
+export const VERSION = "1.0.2";
 
 export function resolveOrigin(origin) {
   const raw = (origin || process.env.GEOSEOTEST_ORIGIN || DEFAULT_ORIGIN).trim();

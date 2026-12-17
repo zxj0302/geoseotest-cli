@@ -1,4 +1,4 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { runAiBotCheck, runAudit, runLlmsTxtCheck } from "./client.mjs";
 import {
@@ -142,7 +142,16 @@ export async function runAction(env = process.env) {
   throw new Error(`Unsupported command '${command}'. Use audit, bots, or llms.`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch {
+    return import.meta.url === pathToFileURL(process.argv[1]).href;
+  }
+}
+
+if (isMainModule()) {
   runAction()
     .then((code) => process.exit(code))
     .catch((err) => {

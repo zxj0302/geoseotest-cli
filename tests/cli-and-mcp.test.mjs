@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -300,6 +301,18 @@ describe("geoseotest-cli unit & integration tests", () => {
       assert.match(outputs, /overall-score=84/);
       assert.match(outputs, /badge-url=.*\/api\/badge\/abc123def4567890\.svg/);
       assert.match(summary, /GeoSeoTest Audit/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("executes CLI cleanly when invoked via symlink (npx / npm global bin)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "geoseo-sym-"));
+    const linkPath = join(dir, "geoseotest-cli");
+    try {
+      symlinkSync(new URL("../bin/geoseotest.mjs", import.meta.url).pathname, linkPath);
+      const out = execFileSync(process.execPath, [linkPath, "--version"], { encoding: "utf8" });
+      assert.match(out.trim(), /^\d+\.\d+\.\d+$/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
