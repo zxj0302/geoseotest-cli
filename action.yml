@@ -1,0 +1,90 @@
+name: "GeoSeoTest GEO & SEO Audit"
+description: "Run deterministic GEO & Technical SEO audits, 22-bot + 5-WAF probes, and /llms.txt checks in CI via geoseotest.com."
+author: "GeoSeoTest"
+branding:
+  icon: "search"
+  color: "orange"
+
+inputs:
+  url:
+    description: "Target URL to audit or validate."
+    required: true
+  command:
+    description: "Check to run: audit | bots | llms"
+    required: false
+    default: "audit"
+  min-score:
+    description: "Fail the workflow step if the overall score is below this threshold (0-100)."
+    required: false
+    default: "0"
+  fail-on-error:
+    description: "Fail the workflow step if any diagnostic check reports fail (or /llms.txt is non-compliant)."
+    required: false
+    default: "false"
+  fail-on-waf-block:
+    description: "Fail the workflow step when live HTTP probes detect WAF blocks on AI search bots."
+    required: false
+    default: "false"
+  save-report:
+    description: "Save a shareable web report URL and SVG score badge (for command: audit)."
+    required: false
+    default: "false"
+  fresh:
+    description: "Bypass the 120s cache for a fresh live HTTP fetch (for command: audit)."
+    required: false
+    default: "true"
+  origin:
+    description: "Override GeoSeoTest API origin."
+    required: false
+    default: "https://geoseotest.com"
+
+outputs:
+  overall-score:
+    description: "Overall GEO & SEO score (0-100)."
+    value: ${{ steps.run.outputs.overall-score }}
+  technical-seo:
+    description: "Technical SEO pillar score (0-100)."
+    value: ${{ steps.run.outputs.technical-seo }}
+  ai-crawler-access:
+    description: "AI Crawler Access pillar score (0-100)."
+    value: ${{ steps.run.outputs.ai-crawler-access }}
+  structured-data:
+    description: "Structured Data pillar score (0-100)."
+    value: ${{ steps.run.outputs.structured-data }}
+  content-citability:
+    description: "Content & Passage Citability pillar score (0-100)."
+    value: ${{ steps.run.outputs.content-citability }}
+  failing-checks:
+    description: "Count of checks with status=fail."
+    value: ${{ steps.run.outputs.failing-checks }}
+  waf-mismatches:
+    description: "Count of live WAF vs robots.txt mismatches."
+    value: ${{ steps.run.outputs.waf-mismatches }}
+  report-url:
+    description: "Shareable report URL when save-report is true."
+    value: ${{ steps.run.outputs.report-url }}
+  badge-url:
+    description: "Live SVG score badge URL when save-report is true."
+    value: ${{ steps.run.outputs.badge-url }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: "20"
+
+    - id: run
+      name: Run GeoSeoTest check
+      shell: bash
+      env:
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_MIN_SCORE: ${{ inputs.min-score }}
+        INPUT_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+        INPUT_FAIL_ON_WAF_BLOCK: ${{ inputs.fail-on-waf-block }}
+        INPUT_SAVE_REPORT: ${{ inputs.save-report }}
+        INPUT_FRESH: ${{ inputs.fresh }}
+        INPUT_ORIGIN: ${{ inputs.origin }}
+      run: node "${{ github.action_path }}/src/action-runner.mjs"

@@ -1,0 +1,152 @@
+import { appendFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { runAiBotCheck, runAudit, runLlmsTxtCheck } from "./client.mjs";
+import {
+  extractReportLinks,
+  formatAuditMarkdown,
+  formatAuditText,
+  formatBotsMarkdown,
+  formatBotsText,
+  formatLlmsMarkdown,
+  formatLlmsText,
+} from "./formatters.mjs";
+
+function parseBool(val, fallback = false) {
+  if (val === undefined || val === null || val === "") return fallback;
+  return String(val).trim().toLowerCase() === "true";
+}
+
+function writeGithubOutput(outputs, env = process.env) {
+  const outputPath = env.GITHUB_OUTPUT;
+  if (!outputPath) return;
+  const lines = Object.entries(outputs).map(([k, v]) => `${k}=${String(v ?? "")}`);
+  appendFileSync(outputPath, `${lines.join("\n")}\n`, "utf8");
+}
+
+function writeStepSummary(markdown, env = process.env) {
+  const summaryPath = env.GITHUB_STEP_SUMMARY;
+  if (!summaryPath) return;
+  appendFileSync(summaryPath, `${markdown}\n\n`, "utf8");
+}
+
+export async function runAction(env = process.env) {
+  const url = (env.INPUT_URL || "").trim();
+  if (!url) {
+    throw new Error("Missing required input: url");
+  }
+  const command = (env.INPUT_COMMAND || "audit").trim().toLowerCase();
+  const minScore = Number(env.INPUT_MIN_SCORE || "0");
+  const failOnError = parseBool(env.INPUT_FAIL_ON_ERROR, false);
+  const failOnWafBlock = parseBool(env.INPUT_FAIL_ON_WAF_BLOCK, false);
+  const saveReport = parseBool(env.INPUT_SAVE_REPORT, false);
+  const fresh = parseBool(env.INPUT_FRESH, true);
+  const origin = (env.INPUT_ORIGIN || "").trim() || undefined;
+
+  if (command === "audit") {
+    const data = await runAudit({ url, fresh, save: saveReport, origin });
+    const r = data.result ?? data;
+    const sc = r.scores ?? {};
+    const checks = Array.isArray(r.checks) ? r.checks : [];
+    const failingChecks = checks.filter((c) => c.status === "fail").length;
+    const wafProbeCheck = checks.find((c) => c.id === "ai-bot-http-probes");
+    const wafMismatches = wafProbeCheck && wafProbeCheck.status === "fail" ? 1 : 0;
+    const links = extractReportLinks(data, origin);
+
+    console.log(formatAuditText(data, { color: false, origin }));
+    writeStepSummary(formatAuditMarkdown(data, { origin }), env);
+    writeGithubOutput(
+      {
+        "overall-score": sc.overall ?? 0,
+        "technical-seo": sc.technicalSeo ?? 0,
+        "ai-crawler-access": sc.aiCrawlerAccess ?? 0,
+        "structured-data": sc.structuredData ?? 0,
+        "content-citability": sc.contentCitability ?? 0,
+        "failing-checks": failingChecks,
+        "waf-mismatches": wafMismatches,
+        "report-url": links?.reportUrl ?? "",
+        "badge-url": links?.badgeUrl ?? "",
+      },
+      env,
+    );
+
+    if (Number.isFinite(minScore) && minScore > 0 && Number(sc.overall ?? 0) < minScore) {
+      console.error(`Gate failed: overall score ${sc.overall ?? 0} is below min-score ${minScore}.`);
+      return 1;
+    }
+    if (failOnError && failingChecks > 0) {
+      console.error(`Gate failed: ${failingChecks} diagnostic check(s) failed.`);
+      return 1;
+    }
+    return 0;
+  }
+
+  if (command === "bots") {
+    const data = await runAiBotCheck({ url, origin });
+    const r = data.result ?? data;
+    const lhp = r.liveHttpProbes ?? {};
+    const probes = Array.isArray(lhp.probes) ? lhp.probes : [];
+    const wafBlocked =
+      (lhp.wafMismatchCount ?? 0) > 0 || probes.some((p) => Boolean(p.wafBlocked));
+
+    console.log(formatBotsText(data, { color: false }));
+    writeStepSummary(formatBotsMarkdown(data), env);
+    writeGithubOutput(
+      {
+        "overall-score": r.summary?.score ?? 0,
+        "technical-seo": "",
+        "ai-crawler-access": r.summary?.score ?? 0,
+        "structured-data": "",
+        "content-citability": "",
+        "failing-checks": wafBlocked ? 1 : 0,
+        "waf-mismatches": lhp.wafMismatchCount ?? 0,
+        "report-url": "",
+        "badge-url": "",
+      },
+      env,
+    );
+
+    if (failOnWafBlock && wafBlocked) {
+      console.error("Gate failed: live WAF block or mismatch detected for AI search bots.");
+      return 1;
+    }
+    return 0;
+  }
+
+  if (command === "llms") {
+    const data = await runLlmsTxtCheck({ url, origin });
+    const r = data.result ?? data;
+    console.log(formatLlmsText(data, { color: false }));
+    writeStepSummary(formatLlmsMarkdown(data), env);
+    writeGithubOutput(
+      {
+        "overall-score": r.score ?? 0,
+        "technical-seo": "",
+        "ai-crawler-access": r.score ?? 0,
+        "structured-data": "",
+        "content-citability": "",
+        "failing-checks": r.specCompliant ? 0 : 1,
+        "waf-mismatches": 0,
+        "report-url": "",
+        "badge-url": "",
+      },
+      env,
+    );
+
+    if (failOnError && !r.specCompliant) {
+      console.error("Gate failed: /llms.txt is not spec-compliant.");
+      return 1;
+    }
+    return 0;
+  }
+
+  throw new Error(`Unsupported command '${command}'. Use audit, bots, or llms.`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  runAction()
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exit(2);
+    });
+}

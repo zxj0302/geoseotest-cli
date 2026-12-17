@@ -1,0 +1,45 @@
+{
+  "name": "geoseotest-cli",
+  "version": "1.0.0",
+  "description": "CLI, GitHub Action, and MCP server for GeoSeoTest (GEO & Technical SEO audits, 22 AI crawlers, live WAF 403 probes, /llms.txt validation).",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://geoseotest.com/en",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zxj0302/geoseotest-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/zxj0302/geoseotest-cli/issues"
+  },
+  "bin": {
+    "geoseotest": "./bin/geoseotest.mjs",
+    "geoseotest-mcp": "./bin/geoseotest-mcp.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "action.yml",
+    "SKILL.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "geo",
+    "seo",
+    "generative-engine-optimization",
+    "llms-txt",
+    "ai-search",
+    "robots-txt",
+    "waf",
+    "mcp-server",
+    "github-action",
+    "cli"
+  ]
+}
