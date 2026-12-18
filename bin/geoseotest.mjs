@@ -76,6 +76,7 @@ const FLAG_NAMES = {
   noFresh: "--no-fresh",
   json: "--json",
   markdown: "--markdown",
+  origin: "--origin",
 };
 
 function validateCommandFlags(command, flags) {
@@ -93,6 +94,7 @@ function validateCommandFlags(command, flags) {
   if (!flags.fresh) active.push("noFresh");
   if (flags.json) active.push("json");
   if (flags.markdown) active.push("markdown");
+  if (flags.origin !== undefined) active.push("origin");
 
   const unsupported = active.filter((k) => !allowed.has(k)).map((k) => FLAG_NAMES[k]);
   if (unsupported.length > 0) {
@@ -198,6 +200,10 @@ export async function runCli(argv, io = {}) {
       stderr.write(`${helpFlagError}\n`);
       return 2;
     }
+    if (args.length > 0) {
+      stderr.write(`Unexpected argument(s) for 'help': ${args.join(" ")}\n`);
+      return 2;
+    }
     stdout.write(HELP_TEXT);
     return 0;
   }
@@ -216,7 +222,12 @@ export async function runCli(argv, io = {}) {
     try {
       const resolvedOrigin =
         flags.origin !== undefined ? resolveOrigin(flags.origin) : undefined;
-      startMcpServer({ origin: resolvedOrigin });
+      startMcpServer({
+        origin: resolvedOrigin,
+        input: io.input,
+        output: io.output,
+        stderr,
+      });
       return null;
     } catch (err) {
       stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
@@ -297,7 +308,7 @@ export async function runCli(argv, io = {}) {
 
       const r = data.result ?? data;
       const botScore = toFiniteScore(r.summary?.score);
-      const lhp = r.liveHttpProbes ?? {};
+      const lhp = r.liveHttpProbes ?? data?.liveHttpProbes ?? {};
       const aiSearchWafBlocks = countAiSearchWafBlocks(lhp);
       const gateErrors = [];
       if (flags.minScore !== null && (!Number.isFinite(botScore) || botScore < flags.minScore)) {

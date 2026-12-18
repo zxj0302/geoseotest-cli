@@ -18,6 +18,7 @@ import {
 import {
   extractReportLinks,
   formatAuditMarkdown,
+  formatAuditText,
   formatBotsMarkdown,
   formatBotsText,
   formatLlmsMarkdown,
@@ -365,6 +366,16 @@ describe("geoseotest-cli unit & integration tests", () => {
                       },
                     },
                   }
+                : body.url === "https://top-level-probes.example/"
+                  ? {
+                      result: {
+                        url: "https://top-level-probes.example/robots.txt",
+                        found: true,
+                        status: 200,
+                        summary: { ...MOCK_ROBOTS_WAF_BLOCK.result.summary, score: 85 },
+                      },
+                      liveHttpProbes: MOCK_ROBOTS_WAF_BLOCK.result.liveHttpProbes,
+                    }
                 : body.url === "https://nan-bots.example/"
                   ? {
                       ...MOCK_ROBOTS_WAF_BLOCK,
@@ -1211,6 +1222,149 @@ describe("geoseotest-cli unit & integration tests", () => {
       assert.equal(verOut.trim(), VERSION);
     } finally {
       rmSync(symDir, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces v1.0.8 hardening: backslash/leading-slash URLs, help flags, top-level liveHttpProbes, finite audit outputs, link escaping, chunked NDJSON, and action.yml node check", async () => {
+    // Leading slash & backslash protocol-relative URL bypasses rejected
+    for (const bad of ["\\\\evil.example", "/evil.example", "\\evil.example"]) {
+      assert.throws(() => resolveOrigin(bad), /Invalid origin URL/);
+      assert.throws(() => normalizeUrl(bad), /Invalid target URL/);
+    }
+
+    // help / missing-command rejects --origin and extra args
+    for (const badHelp of [
+      ["help", "--origin", origin],
+      ["--origin", origin],
+      ["help", "extra-arg"],
+    ]) {
+      const code = await runCli(badHelp, {
+        stdout: makeBufferStream(),
+        stderr: makeBufferStream(),
+        color: false,
+      });
+      assert.equal(code, 2, `Expected exit 2 for ${badHelp.join(" ")}`);
+    }
+
+    // Top-level liveHttpProbes (RobotsToolResponse) handled in CLI, action-runner, and formatters
+    const topCliOut = makeBufferStream();
+    const topCliCode = await runCli(
+      ["bots", "top-level-probes.example", "--fail-on-waf-block", "--origin", origin],
+      { stdout: topCliOut, stderr: makeBufferStream(), color: false },
+    );
+    assert.equal(topCliCode, 1);
+    assert.match(topCliOut.text(), /OAI-SearchBot/);
+
+    const dir = mkdtempSync(join(tmpdir(), "geoseo-v108-"));
+    const outFile = join(dir, "github_output.txt");
+    const nanOutFile = join(dir, "nan_output.txt");
+    try {
+      const topActionCode = await runAction({
+        INPUT_URL: "https://top-level-probes.example/",
+        INPUT_COMMAND: "bots",
+        INPUT_FAIL_ON_WAF_BLOCK: "true",
+        INPUT_ORIGIN: origin,
+        GITHUB_OUTPUT: outFile,
+      });
+      assert.equal(topActionCode, 1);
+      const topOutputs = readFileSync(outFile, "utf8");
+      assert.match(topOutputs, /waf-mismatches=1/);
+      assert.match(topOutputs, /ai-search-waf-blocks=1/);
+
+      // Non-finite audit scores write finite numeric 0 to GITHUB_OUTPUT and format cleanly
+      const nanCode = await runAction({
+        INPUT_URL: "https://nan-score.example/",
+        INPUT_COMMAND: "audit",
+        INPUT_ORIGIN: origin,
+        GITHUB_OUTPUT: nanOutFile,
+      });
+      assert.equal(nanCode, 0);
+      const nanOutputs = readFileSync(nanOutFile, "utf8");
+      assert.match(nanOutputs, /overall-score=0/);
+      assert.doesNotMatch(nanOutputs, /not-a-number|NaN/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+
+    const nanText = formatAuditText(
+      { result: { url: "https://nan.example/", scores: { overall: "bad", contentCitability: Infinity } } },
+      { color: false },
+    );
+    assert.match(nanText, /Overall:\s+0\/100/);
+    assert.match(nanText, /Content Citability:\s+0\/100/);
+    assert.doesNotMatch(nanText, /NaN|Infinity/);
+
+    const nanMd = formatAuditMarkdown({
+      result: { url: "https://nan.example/", scores: { overall: "bad" } },
+    });
+    assert.match(nanMd, /\*\*0\/100\*\*/);
+    assert.doesNotMatch(nanMd, /bad\/100/);
+
+    // extractReportLinks: whitespace/protocol-relative shareUrlEn fallback + bracket encoding
+    const wsLinks = extractReportLinks(
+      { report: { id: "a]b[c", shareUrlEn: "   \n  " } },
+      "https://geoseotest.com",
+    );
+    assert.equal(wsLinks.reportUrl, "https://geoseotest.com/en/reports/a%5Db%5Bc");
+    assert.equal(wsLinks.badgeUrl, "https://geoseotest.com/api/badge/a%5Db%5Bc.svg");
+
+    const protoRelLinks = extractReportLinks(
+      { report: { id: "abc123", shareUrlEn: "//evil.example/phish" } },
+      "https://geoseotest.com",
+    );
+    assert.equal(protoRelLinks.reportUrl, "https://geoseotest.com/en/reports/abc123");
+
+    // Backtick-only blocked bot name does not render empty backticks
+    const tickBotMd = formatBotsMarkdown({
+      result: {
+        url: "https://example.com/robots.txt",
+        found: true,
+        status: 200,
+        summary: { score: 80 },
+        bots: [{ bot: "```", category: "ai-search", allowed: false }],
+      },
+    });
+    assert.match(tickBotMd, /- AI Search: `unknown`/);
+    assert.doesNotMatch(tickBotMd, /``/);
+
+    // Chunked NDJSON split mid-JSON across writes + runCli mcp io forwarding
+    const cIn = new PassThrough();
+    const cOut = new PassThrough();
+    const cLines = [];
+    cOut.on("data", (chunk) => cLines.push(chunk.toString("utf8")));
+    const mcpExit = await runCli(["mcp", "--origin", origin], {
+      input: cIn,
+      output: cOut,
+      stderr: makeBufferStream(),
+    });
+    assert.equal(mcpExit, null);
+    cIn.write('{"jsonrpc":"2.0",');
+    cIn.write('"id":42,"method":');
+    cIn.write('"ping"}\n');
+    cIn.end();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.match(cLines.join(""), /"id":42,"result":\{\}/);
+
+    // action.yml check-node bash snippet survives Windows CRLF and non-numeric values
+    const checkSnippet = `
+      MAJOR=$(printf '%s' "$RAW_MAJOR" | tr -d '\\r\\n')
+      case "$MAJOR" in
+        ''|*[!0-9]*) MAJOR=0 ;;
+      esac
+      if [ "$MAJOR" -ge 20 ]; then echo "skip=true"; else echo "skip=false"; fi
+    `;
+    for (const [rawMajor, expected] of [
+      ["22\r\n", "skip=true"],
+      ["20\r\n", "skip=true"],
+      ["18\r\n", "skip=false"],
+      ["NaN\r\n", "skip=false"],
+      ["", "skip=false"],
+    ]) {
+      const res = execFileSync("bash", ["-e", "-c", checkSnippet], {
+        env: { ...process.env, RAW_MAJOR: rawMajor },
+        encoding: "utf8",
+      }).trim();
+      assert.equal(res, expected, `Unexpected check-node result for ${JSON.stringify(rawMajor)}`);
     }
   });
 });

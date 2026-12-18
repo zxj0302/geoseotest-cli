@@ -30,9 +30,19 @@ function sanitizeUrlForMarkdown(val) {
     .replace(/\s+/g, "%20")
     .replace(/\(/g, "%28")
     .replace(/\)/g, "%29")
+    .replace(/\[/g, "%5B")
+    .replace(/\]/g, "%5D")
     .replace(/</g, "%3C")
     .replace(/>/g, "%3E")
     .replace(/`/g, "%60");
+}
+
+function safeScore(val) {
+  if (val === undefined || val === null || val === "" || typeof val === "boolean") {
+    return 0;
+  }
+  const n = Number(val);
+  return Number.isFinite(n) ? n : 0;
 }
 
 function groupBlockedRobotsBots(bots) {
@@ -99,8 +109,11 @@ export function extractReportLinks(data, origin) {
   }
   const safeId = sanitizeUrlForMarkdown(report.id);
   if (!safeId) return null;
-  const rawSharePath = report.shareUrlEn || `/en/reports/${safeId}`;
-  const sharePath = sanitizeUrlForMarkdown(rawSharePath);
+  const rawSharePath = sanitizeUrlForMarkdown(report.shareUrlEn);
+  const sharePath =
+    rawSharePath && !/^[\\/]{2}/.test(rawSharePath)
+      ? rawSharePath
+      : `/en/reports/${safeId}`;
   const reportUrl = /^https?:\/\//i.test(sharePath)
     ? sharePath
     : `${cleanOrigin}${sharePath.startsWith("/") ? "" : "/"}${sharePath}`;
@@ -114,7 +127,7 @@ export function extractReportLinks(data, origin) {
 }
 
 function formatScoreColor(a, score) {
-  const n = Number(score ?? 0);
+  const n = safeScore(score);
   if (n >= 80) return a.green(`${n}/100`);
   if (n >= 55) return a.yellow(`${n}/100`);
   return a.red(`${n}/100`);
@@ -187,14 +200,14 @@ export function formatAuditMarkdown(data, opts = {}) {
     `### GeoSeoTest Audit: \`${sanitizeCode(target)}\``,
     "",
     http ? `- **HTTP:** \`${http.status ?? "—"}\` (${http.ttfbMs ?? 0} ms TTFB)` : null,
-    `- **Overall Score:** **${sc.overall ?? 0}/100**`,
+    `- **Overall Score:** **${safeScore(sc.overall)}/100**`,
     "",
     "| Dimension | Score |",
     "| --- | ---: |",
-    `| Technical SEO | ${sc.technicalSeo ?? 0}/100 |`,
-    `| AI Crawler Access | ${sc.aiCrawlerAccess ?? 0}/100 |`,
-    `| Structured Data | ${sc.structuredData ?? 0}/100 |`,
-    `| Content Citability | ${sc.contentCitability ?? 0}/100 |`,
+    `| Technical SEO | ${safeScore(sc.technicalSeo)}/100 |`,
+    `| AI Crawler Access | ${safeScore(sc.aiCrawlerAccess)}/100 |`,
+    `| Structured Data | ${safeScore(sc.structuredData)}/100 |`,
+    `| Content Citability | ${safeScore(sc.contentCitability)}/100 |`,
   ].filter((x) => x !== null);
 
   if (nonPass.length > 0) {
@@ -222,7 +235,7 @@ export function formatBotsText(data, opts = {}) {
   const a = makeAnsi(opts.color !== false);
   const r = data?.result ?? data ?? {};
   const s = r.summary ?? {};
-  const lhp = r.liveHttpProbes ?? {};
+  const lhp = r.liveHttpProbes ?? data?.liveHttpProbes ?? {};
   const probes = Array.isArray(lhp.probes)
     ? lhp.probes.filter((p) => p && typeof p === "object")
     : [];
@@ -283,7 +296,7 @@ export function formatBotsText(data, opts = {}) {
 export function formatBotsMarkdown(data) {
   const r = data?.result ?? data ?? {};
   const s = r.summary ?? {};
-  const lhp = r.liveHttpProbes ?? {};
+  const lhp = r.liveHttpProbes ?? data?.liveHttpProbes ?? {};
   const probes = Array.isArray(lhp.probes)
     ? lhp.probes.filter((p) => p && typeof p === "object")
     : [];
@@ -293,7 +306,7 @@ export function formatBotsMarkdown(data) {
   const lines = [
     `### GeoSeoTest AI Bot & WAF Check: \`${sanitizeCode(r.url || "")}\``,
     "",
-    `- **\`robots.txt\`:** ${r.found ? "found" : "not found"} (HTTP \`${r.status ?? "—"}\`, score **${s.score ?? 0}/100**)`,
+    `- **\`robots.txt\`:** ${r.found ? "found" : "not found"} (HTTP \`${r.status ?? "—"}\`, score **${safeScore(s.score)}/100**)`,
     `- **Rules:** AI Search \`${s.aiSearchAllowed ?? 0}/${s.aiSearchTotal ?? 0}\`, AI Training \`${s.aiTrainingAllowed ?? 0}/${s.aiTrainingTotal ?? 0}\`, Search \`${s.searchAllowed ?? 0}/${s.searchTotal ?? 0}\``,
     `- **Silent WAF Mismatches:** ${mismatchDisplay}`,
   ];
@@ -301,7 +314,7 @@ export function formatBotsMarkdown(data) {
   if (blockedGroups.length > 0) {
     lines.push("- **Blocked in `robots.txt`:**");
     for (const group of blockedGroups) {
-      const formattedBots = group.bots.map((b) => `\`${sanitizeCode(b)}\``).join(", ");
+      const formattedBots = group.bots.map((b) => `\`${sanitizeCode(b) || "unknown"}\``).join(", ");
       lines.push(`  - ${sanitizeInline(group.label)}: ${formattedBots}`);
     }
   }
@@ -378,7 +391,7 @@ export function formatLlmsMarkdown(data) {
     "",
     `- **Found:** ${r.found ? "Yes" : "No"} (HTTP \`${r.status ?? "—"}\`)`,
     `- **Spec Compliant:** ${r.specCompliant ? "Yes" : "No"}`,
-    `- **Score:** **${r.score ?? 0}/100**`,
+    `- **Score:** **${safeScore(r.score)}/100**`,
     `- **Links / Tokens:** ${links.length} links (~${r.estimatedTokens ?? 0} tokens)`,
     `- **\`/llms-full.txt\`:** ${r.llmsFullTxt?.found ? (fullSize ? `Found (${fullSize})` : "Found") : "Not found"}`,
   ];

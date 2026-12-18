@@ -36,6 +36,11 @@ function toFiniteScore(val) {
   return Number.isFinite(n) ? n : Number.NaN;
 }
 
+function formatFiniteScoreOutput(val) {
+  const n = toFiniteScore(val);
+  return Number.isFinite(n) ? n : 0;
+}
+
 function parseMinScore(raw) {
   if (raw === undefined || raw === null) return 0;
   const trimmed = String(raw).trim();
@@ -120,11 +125,11 @@ export async function runAction(env = process.env) {
     writeStepSummary(formatAuditMarkdown(data, { origin }), env);
     writeGithubOutput(
       {
-        "overall-score": sc.overall ?? 0,
-        "technical-seo": sc.technicalSeo ?? 0,
-        "ai-crawler-access": sc.aiCrawlerAccess ?? 0,
-        "structured-data": sc.structuredData ?? 0,
-        "content-citability": sc.contentCitability ?? 0,
+        "overall-score": Number.isFinite(overallScore) ? overallScore : 0,
+        "technical-seo": formatFiniteScoreOutput(sc.technicalSeo),
+        "ai-crawler-access": formatFiniteScoreOutput(sc.aiCrawlerAccess),
+        "structured-data": formatFiniteScoreOutput(sc.structuredData),
+        "content-citability": formatFiniteScoreOutput(sc.contentCitability),
         "failing-checks": failingChecks,
         "waf-mismatches": wafMismatches,
         "ai-search-waf-blocks": aiSearchWafBlocks,
@@ -159,7 +164,7 @@ export async function runAction(env = process.env) {
     const data = await runAiBotCheck({ url, origin });
     const r = data.result ?? data;
     const botScore = toFiniteScore(r.summary?.score);
-    const lhp = r.liveHttpProbes ?? {};
+    const lhp = r.liveHttpProbes ?? data?.liveHttpProbes ?? {};
     const wafMismatches = lhp.wafMismatchCount ?? 0;
     const aiSearchWafBlocks = countAiSearchWafBlocks(lhp);
 

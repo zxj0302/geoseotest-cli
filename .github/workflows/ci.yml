@@ -19,3 +19,100 @@ jobs:
           node-version: ${{ matrix.node-version }}
       - run: npm test
       - run: npm pack --dry-run
+
+  action-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - id: mock
+        name: Start local mock GeoSeoTest API
+        shell: bash
+        run: |
+          rm -f /tmp/geoseo-mock.port /tmp/geoseo-mock.pid
+          node -e '
+            const http = require("node:http");
+            const fs = require("node:fs");
+            const payload = {
+              result: {
+                url: "https://smoke.example/robots.txt",
+                found: true,
+                status: 200,
+                summary: {
+                  aiSearchAllowed: 9, aiSearchTotal: 9,
+                  aiTrainingAllowed: 9, aiTrainingTotal: 11,
+                  searchAllowed: 2, searchTotal: 2,
+                  score: 100
+                },
+                bots: [
+                  { bot: "ClaudeBot", category: "ai-training", allowed: false },
+                  { bot: "Bytespider", category: "ai-training", allowed: false }
+                ]
+              },
+              liveHttpProbes: {
+                targetUrl: "https://smoke.example/",
+                aiSearchHttpAllowed: 3,
+                aiSearchHttpTotal: 3,
+                wafMismatchCount: 1,
+                wafDetected: true,
+                probes: [
+                  { bot: "OAI-SearchBot", category: "ai-search", status: 200, ok: true, wafBlocked: false, wafProvider: null, robotsAllowed: true, discrepancy: "none" },
+                  { bot: "GPTBot", category: "ai-training", status: 403, ok: false, wafBlocked: true, wafProvider: "Cloudflare WAF", robotsAllowed: true, discrepancy: "waf-blocked-despite-robots-allow" }
+                ]
+              }
+            };
+            const server = http.createServer((req, res) => {
+              req.resume();
+              req.on("end", () => {
+                res.writeHead(200, { "content-type": "application/json" });
+                res.end(JSON.stringify(payload));
+              });
+            });
+            server.listen(0, "127.0.0.1", () => {
+              fs.writeFileSync("/tmp/geoseo-mock.port", String(server.address().port));
+            });
+          ' </dev/null >/tmp/geoseo-mock.log 2>&1 &
+          echo $! > /tmp/geoseo-mock.pid
+          for i in $(seq 1 50); do
+            if [ -s /tmp/geoseo-mock.port ]; then break; fi
+            sleep 0.1
+          done
+          PORT=$(cat /tmp/geoseo-mock.port)
+          if [ -z "${PORT}" ]; then
+            cat /tmp/geoseo-mock.log >&2
+            exit 1
+          fi
+          echo "origin=http://127.0.0.1:${PORT}" >> "$GITHUB_OUTPUT"
+      - id: geo
+        name: Run composite action against local mock
+        uses: ./
+        with:
+          url: https://smoke.example/
+          command: bots
+          fail-on-waf-block: "true"
+          origin: ${{ steps.mock.outputs.origin }}
+      - name: Verify Node 22 preserved and action outputs
+        shell: bash
+        env:
+          OVERALL_SCORE: ${{ steps.geo.outputs.overall-score }}
+          WAF_MISMATCHES: ${{ steps.geo.outputs.waf-mismatches }}
+          AI_SEARCH_WAF_BLOCKS: ${{ steps.geo.outputs.ai-search-waf-blocks }}
+        run: |
+          NODE_VER=$(node -v)
+          echo "Active Node: ${NODE_VER}"
+          case "${NODE_VER}" in
+            v22.*) ;;
+            *) echo "Expected Node v22.* to be preserved, got ${NODE_VER}" >&2; exit 1 ;;
+          esac
+          [ "${OVERALL_SCORE}" = "100" ]
+          [ "${WAF_MISMATCHES}" = "1" ]
+          [ "${AI_SEARCH_WAF_BLOCKS}" = "0" ]
+      - name: Stop local mock API
+        if: always()
+        shell: bash
+        run: |
+          if [ -s /tmp/geoseo-mock.pid ]; then
+            kill "$(cat /tmp/geoseo-mock.pid)" 2>/dev/null || true
+          fi

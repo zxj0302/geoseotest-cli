@@ -13,8 +13,8 @@ export function resolveOrigin(origin) {
   const fromEnv =
     typeof process.env.GEOSEOTEST_ORIGIN === "string" ? process.env.GEOSEOTEST_ORIGIN.trim() : "";
   const raw = fromArg || fromEnv || DEFAULT_ORIGIN;
-  if (raw.startsWith("//")) {
-    throw new Error(`Invalid origin URL: protocol-relative URLs are not allowed (${raw}).`);
+  if (/^[\\/]/.test(raw)) {
+    throw new Error(`Invalid origin URL: leading slash/protocol-relative URLs are not allowed (${raw}).`);
   }
   const candidate = EXPLICIT_SCHEME_OR_URI_RE.test(raw) ? raw : `https://${raw}`;
   const parsed = new URL(candidate);
@@ -41,8 +41,8 @@ export function normalizeUrl(input) {
   if (!trimmed) {
     throw new Error("Target URL cannot be empty.");
   }
-  if (trimmed.startsWith("//")) {
-    throw new Error(`Invalid target URL: protocol-relative URLs are not allowed (${trimmed}).`);
+  if (/^[\\/]/.test(trimmed)) {
+    throw new Error(`Invalid target URL: leading slash/protocol-relative URLs are not allowed (${trimmed}).`);
   }
   const withScheme = EXPLICIT_SCHEME_OR_URI_RE.test(trimmed)
     ? trimmed
