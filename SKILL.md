@@ -13,23 +13,23 @@ Run directly with Node 20+:
 
 ```bash
 # Quick 4-pillar GEO & Technical SEO audit (passing a URL/domain directly runs `audit`)
-npx --yes github:zxj0302/geoseotest-cli https://example.com --min-score 80 --fail-on-waf-block --save
+npx -y geoseotest-cli https://example.com --min-score 80 --fail-on-waf-block --save
 
 # Check 22 AI bots in robots.txt + 5 live WAF HTTP probes (catches silent 403/429 blocks)
-npx --yes github:zxj0302/geoseotest-cli bots https://example.com --fail-on-waf-block
+npx -y geoseotest-cli bots https://example.com --fail-on-waf-block
 
 # Validate /llms.txt and /llms-full.txt structure and token budget
-npx --yes github:zxj0302/geoseotest-cli llms https://example.com --strict
+npx -y geoseotest-cli llms https://example.com --strict
 
 # Compare two URLs across all 4 GEO/SEO dimensions
-npx --yes github:zxj0302/geoseotest-cli compare https://example.com https://competitor.com
+npx -y geoseotest-cli compare https://example.com https://competitor.com
 ```
 
 Add `--json` for structured output or `--markdown` for report-ready tables.
 
 ## MCP Server Mode
 
-If configured as an MCP server (`npx -y github:zxj0302/geoseotest-cli mcp`), invoke:
+If configured as an MCP server (`npx -y geoseotest-cli mcp`), invoke:
 - `geoseotest_audit`: full single-URL audit (`url`, optional `fresh`, `save`)
 - `geoseotest_check_ai_bots`: RFC 9309 + 5 live WAF HTTP probes (`url`)
 - `geoseotest_validate_llms_txt`: `/llms.txt` validator (`url`)

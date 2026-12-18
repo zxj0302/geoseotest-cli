@@ -19,23 +19,30 @@ Zero-dependency CLI, GitHub Action, stdio MCP server, and Agent Skill for **[Geo
 
 ## 1. CLI Usage
 
-Run directly without pre-installing:
+Run directly without pre-installing via [npm (`geoseotest-cli`)](https://www.npmjs.com/package/geoseotest-cli):
 
 ```bash
 # Quick audit (passing a URL/domain directly runs `audit`)
-npx github:zxj0302/geoseotest-cli https://example.com
+npx geoseotest-cli https://example.com
 
 # Single-URL GEO & SEO audit with CI score/WAF gates + shareable report link
-npx github:zxj0302/geoseotest-cli audit https://example.com --min-score 80 --fail-on-waf-block --save
+npx geoseotest-cli audit https://example.com --min-score 80 --fail-on-waf-block --save
 
 # Check 22 AI bots in robots.txt + 5 live WAF HTTP probes
-npx github:zxj0302/geoseotest-cli bots https://example.com --fail-on-waf-block
+npx geoseotest-cli bots https://example.com --fail-on-waf-block
 
 # Validate /llms.txt
-npx github:zxj0302/geoseotest-cli llms https://example.com --strict
+npx geoseotest-cli llms https://example.com --strict
 
 # Compare your page against a competitor
-npx github:zxj0302/geoseotest-cli compare https://example.com https://llmstxt.org
+npx geoseotest-cli compare https://example.com https://llmstxt.org
+```
+
+Or install globally (you can also run directly from GitHub via `npx github:zxj0302/geoseotest-cli ...`):
+
+```bash
+npm install -g geoseotest-cli
+geoseotest https://example.com
 ```
 
 Useful flags:
@@ -94,11 +101,13 @@ Add to your MCP client configuration:
   "mcpServers": {
     "geoseotest": {
       "command": "npx",
-      "args": ["-y", "github:zxj0302/geoseotest-cli", "mcp"]
+      "args": ["-y", "geoseotest-cli", "mcp"]
     }
   }
 }
 ```
+
+*(You can also point `args` to `["-y", "github:zxj0302/geoseotest-cli", "mcp"]`.)*
 
 Or install as an Agent Skill:
 
