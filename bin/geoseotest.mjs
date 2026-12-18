@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import {
   VERSION,
   hasAiSearchWafBlock,
+  resolveOrigin,
   runAiBotCheck,
   runAudit,
   runCompare,
@@ -24,6 +25,7 @@ import { startMcpServer } from "../src/mcp-server.mjs";
 const HELP_TEXT = `geoseotest v${VERSION} — GEO & Technical SEO CLI, GitHub Action & MCP Server
 
 Usage:
+  geoseotest <url> [options]             Shorthand for 'geoseotest audit <url>'
   geoseotest audit <url> [options]       Run 4-pillar GEO & SEO audit
   geoseotest bots <url> [options]        Inspect robots.txt (22 bots) + 5 live WAF probes
   geoseotest llms <url> [options]        Validate /llms.txt & /llms-full.txt
@@ -31,9 +33,9 @@ Usage:
   geoseotest mcp                         Start stdio MCP server
 
 Options:
-  --min-score <0-100>   Exit 1 if overall score is below threshold (audit)
+  --min-score <0-100>   Exit 1 if score is below threshold (audit, bots, llms)
   --fail-on-error       Exit 1 if any diagnostic check fails (audit)
-  --fail-on-waf-block   Exit 1 if live WAF blocks AI search bots (bots)
+  --fail-on-waf-block   Exit 1 if live WAF blocks AI search bots (audit, bots)
   --strict              Exit 1 if /llms.txt is missing or non-compliant (llms)
   --save                Save shareable web report & SVG badge URL (audit, compare)
   --no-fresh            Allow cached audit results within 120s TTL (audit)
@@ -43,6 +45,52 @@ Options:
   -v, --version         Print version
   -h, --help            Show help
 `;
+
+const KNOWN_COMMANDS = new Set(["audit", "bots", "llms", "compare", "mcp", "help"]);
+const URL_SHORTHAND_RE =
+  /^(?:https?:\/\/.+|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+(?::\d{1,5})?(?:[/:?#].*)?)$/i;
+
+const ALLOWED_FLAGS_BY_COMMAND = {
+  audit: new Set(["minScore", "failOnError", "failOnWafBlock", "save", "noFresh", "json", "markdown", "origin"]),
+  bots: new Set(["minScore", "failOnWafBlock", "json", "markdown", "origin"]),
+  llms: new Set(["minScore", "strict", "json", "markdown", "origin"]),
+  compare: new Set(["save", "json", "markdown", "origin"]),
+  mcp: new Set(["origin"]),
+};
+
+const FLAG_NAMES = {
+  minScore: "--min-score",
+  failOnError: "--fail-on-error",
+  failOnWafBlock: "--fail-on-waf-block",
+  strict: "--strict",
+  save: "--save",
+  noFresh: "--no-fresh",
+  json: "--json",
+  markdown: "--markdown",
+};
+
+function validateCommandFlags(command, flags) {
+  if (flags.json && flags.markdown) {
+    return "Cannot combine --json and --markdown.";
+  }
+  const allowed = ALLOWED_FLAGS_BY_COMMAND[command];
+  if (!allowed) return null;
+  const active = [];
+  if (flags.minScore !== null) active.push("minScore");
+  if (flags.failOnError) active.push("failOnError");
+  if (flags.failOnWafBlock) active.push("failOnWafBlock");
+  if (flags.strict) active.push("strict");
+  if (flags.save) active.push("save");
+  if (!flags.fresh) active.push("noFresh");
+  if (flags.json) active.push("json");
+  if (flags.markdown) active.push("markdown");
+
+  const unsupported = active.filter((k) => !allowed.has(k)).map((k) => FLAG_NAMES[k]);
+  if (unsupported.length > 0) {
+    return `Option ${unsupported.join(", ")} is not supported with '${command}'.`;
+  }
+  return null;
+}
 
 export function parseCliArgs(argv) {
   const positionals = [];
@@ -102,7 +150,11 @@ export function parseCliArgs(argv) {
     }
   }
 
-  return { command: positionals[0] || "", args: positionals.slice(1), flags };
+  const rawCommand = positionals[0] || "";
+  if (rawCommand && !KNOWN_COMMANDS.has(rawCommand) && URL_SHORTHAND_RE.test(rawCommand)) {
+    return { command: "audit", args: positionals, flags };
+  }
+  return { command: rawCommand, args: positionals.slice(1), flags };
 }
 
 export async function runCli(argv, io = {}) {
@@ -128,9 +180,22 @@ export async function runCli(argv, io = {}) {
     return 0;
   }
 
+  const flagError = validateCommandFlags(command, flags);
+  if (flagError) {
+    stderr.write(`${flagError}\n`);
+    return 2;
+  }
+
   if (command === "mcp") {
-    startMcpServer({ origin: flags.origin });
-    return null;
+    try {
+      const resolvedOrigin =
+        flags.origin !== undefined ? resolveOrigin(flags.origin) : undefined;
+      startMcpServer({ origin: resolvedOrigin });
+      return null;
+    } catch (err) {
+      stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+      return 2;
+    }
   }
 
   try {
@@ -152,9 +217,14 @@ export async function runCli(argv, io = {}) {
 
       const r = data.result ?? data;
       const overall = Number(r.scores?.overall ?? 0);
-      const failingCount = Array.isArray(r.checks)
-        ? r.checks.filter((c) => c.status === "fail").length
-        : 0;
+      const checks = Array.isArray(r.checks) ? r.checks : [];
+      const failingCount = checks.filter((c) => c.status === "fail").length;
+      const probeCheck = checks.find((c) => c.id === "ai-bot-http-probe");
+      const probeSummary =
+        r.evidence?.aiBotHttpProbes ?? {
+          wafMismatchCount: probeCheck?.evidence?.wafMismatchCount ?? 0,
+        };
+      const aiSearchWafBlocked = hasAiSearchWafBlock(probeSummary);
 
       if (flags.minScore !== null && overall < flags.minScore) {
         stderr.write(`Threshold failed: score ${overall} < --min-score ${flags.minScore}\n`);
@@ -162,6 +232,10 @@ export async function runCli(argv, io = {}) {
       }
       if (flags.failOnError && failingCount > 0) {
         stderr.write(`Audit failed: ${failingCount} failing check(s)\n`);
+        return 1;
+      }
+      if (flags.failOnWafBlock && aiSearchWafBlocked) {
+        stderr.write("Gate failed: live WAF block or mismatch detected for AI search bots\n");
         return 1;
       }
       return 0;
@@ -179,8 +253,13 @@ export async function runCli(argv, io = {}) {
       else stdout.write(`${formatBotsText(data, { color })}\n`);
 
       const r = data.result ?? data;
+      const botScore = Number(r.summary?.score ?? 0);
       const lhp = r.liveHttpProbes ?? {};
       const wafBlocked = hasAiSearchWafBlock(lhp);
+      if (flags.minScore !== null && botScore < flags.minScore) {
+        stderr.write(`Threshold failed: score ${botScore} < --min-score ${flags.minScore}\n`);
+        return 1;
+      }
       if (flags.failOnWafBlock && wafBlocked) {
         stderr.write("Gate failed: live WAF block or mismatch detected for AI search bots\n");
         return 1;
@@ -200,6 +279,11 @@ export async function runCli(argv, io = {}) {
       else stdout.write(`${formatLlmsText(data, { color })}\n`);
 
       const r = data.result ?? data;
+      const llmsScore = Number(r.score ?? 0);
+      if (flags.minScore !== null && llmsScore < flags.minScore) {
+        stderr.write(`Threshold failed: score ${llmsScore} < --min-score ${flags.minScore}\n`);
+        return 1;
+      }
       if (flags.strict && !r.specCompliant) {
         stderr.write("Validation failed: /llms.txt is missing or not spec-compliant\n");
         return 1;

@@ -12,8 +12,8 @@ Use this skill whenever the user wants to audit a live URL for AI search readine
 Run directly with Node 20+:
 
 ```bash
-# Full 4-pillar GEO & Technical SEO audit (with optional CI threshold and shareable report link)
-npx --yes github:zxj0302/geoseotest-cli audit https://example.com --min-score 80 --save
+# Quick 4-pillar GEO & Technical SEO audit (passing a URL/domain directly runs `audit`)
+npx --yes github:zxj0302/geoseotest-cli https://example.com --min-score 80 --fail-on-waf-block --save
 
 # Check 22 AI bots in robots.txt + 5 live WAF HTTP probes (catches silent 403/429 blocks)
 npx --yes github:zxj0302/geoseotest-cli bots https://example.com --fail-on-waf-block

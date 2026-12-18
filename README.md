@@ -22,8 +22,11 @@ Zero-dependency CLI, GitHub Action, stdio MCP server, and Agent Skill for **[Geo
 Run directly without pre-installing:
 
 ```bash
-# Single-URL GEO & SEO audit with CI score gate + shareable report link
-npx github:zxj0302/geoseotest-cli audit https://example.com --min-score 80 --save
+# Quick audit (passing a URL/domain directly runs `audit`)
+npx github:zxj0302/geoseotest-cli https://example.com
+
+# Single-URL GEO & SEO audit with CI score/WAF gates + shareable report link
+npx github:zxj0302/geoseotest-cli audit https://example.com --min-score 80 --fail-on-waf-block --save
 
 # Check 22 AI bots in robots.txt + 5 live WAF HTTP probes
 npx github:zxj0302/geoseotest-cli bots https://example.com --fail-on-waf-block

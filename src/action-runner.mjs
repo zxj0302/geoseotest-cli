@@ -111,6 +111,7 @@ export async function runAction(env = process.env) {
   if (command === "bots") {
     const data = await runAiBotCheck({ url, origin });
     const r = data.result ?? data;
+    const botScore = Number(r.summary?.score ?? 0);
     const lhp = r.liveHttpProbes ?? {};
     const wafBlocked = hasAiSearchWafBlock(lhp);
 
@@ -118,9 +119,9 @@ export async function runAction(env = process.env) {
     writeStepSummary(formatBotsMarkdown(data), env);
     writeGithubOutput(
       {
-        "overall-score": r.summary?.score ?? 0,
+        "overall-score": botScore,
         "technical-seo": "",
-        "ai-crawler-access": r.summary?.score ?? 0,
+        "ai-crawler-access": botScore,
         "structured-data": "",
         "content-citability": "",
         "failing-checks": wafBlocked ? 1 : 0,
@@ -131,6 +132,10 @@ export async function runAction(env = process.env) {
       env,
     );
 
+    if (minScore > 0 && botScore < minScore) {
+      console.error(`Gate failed: bots score ${botScore} is below min-score ${minScore}.`);
+      return 1;
+    }
     if (failOnWafBlock && wafBlocked) {
       console.error("Gate failed: live WAF block or mismatch detected for AI search bots.");
       return 1;
@@ -141,13 +146,14 @@ export async function runAction(env = process.env) {
   if (command === "llms") {
     const data = await runLlmsTxtCheck({ url, origin });
     const r = data.result ?? data;
+    const llmsScore = Number(r.score ?? 0);
     console.log(formatLlmsText(data, { color: false }));
     writeStepSummary(formatLlmsMarkdown(data), env);
     writeGithubOutput(
       {
-        "overall-score": r.score ?? 0,
+        "overall-score": llmsScore,
         "technical-seo": "",
-        "ai-crawler-access": r.score ?? 0,
+        "ai-crawler-access": llmsScore,
         "structured-data": "",
         "content-citability": "",
         "failing-checks": r.specCompliant ? 0 : 1,
@@ -158,6 +164,10 @@ export async function runAction(env = process.env) {
       env,
     );
 
+    if (minScore > 0 && llmsScore < minScore) {
+      console.error(`Gate failed: llms score ${llmsScore} is below min-score ${minScore}.`);
+      return 1;
+    }
     if (failOnError && !r.specCompliant) {
       console.error("Gate failed: /llms.txt is not spec-compliant.");
       return 1;

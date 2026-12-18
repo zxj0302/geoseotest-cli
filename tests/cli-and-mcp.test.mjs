@@ -7,9 +7,10 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { after, before, describe, it } from "node:test";
 import { runCli } from "../bin/geoseotest.mjs";
+import { runMcpCli } from "../bin/geoseotest-mcp.mjs";
 import { runAction } from "../src/action-runner.mjs";
-import { normalizeUrl, resolveOrigin } from "../src/client.mjs";
-import { formatBotsMarkdown, formatBotsText } from "../src/formatters.mjs";
+import { VERSION, normalizeUrl, resolveOrigin } from "../src/client.mjs";
+import { formatAuditMarkdown, formatBotsMarkdown, formatBotsText } from "../src/formatters.mjs";
 import { handleMcpRequest, startMcpServer } from "../src/mcp-server.mjs";
 
 const MOCK_AUDIT = {
@@ -566,5 +567,145 @@ describe("geoseotest-cli unit & integration tests", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("keeps VERSION synced with package.json, supports URL shorthand, audit --fail-on-waf-block, bots/llms --min-score, strict flag conflicts, Markdown escaping, and MCP bin flags", async () => {
+    const pkg = JSON.parse(
+      readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+    );
+    assert.equal(VERSION, pkg.version);
+
+    // Shorthand URL & bare domain map to audit
+    for (const target of ["example.com", "https://example.com"]) {
+      const out = makeBufferStream();
+      const code = await runCli([target, "--origin", origin], {
+        stdout: out,
+        stderr: makeBufferStream(),
+        color: false,
+      });
+      assert.equal(code, 0);
+      assert.match(out.text(), /Overall:\s+84\/100/);
+    }
+
+    // audit --fail-on-waf-block enforces ai-search WAF gate in CLI just like GitHub Action
+    const wafFailErr = makeBufferStream();
+    const wafFailCode = await runCli(["audit", "example.com", "--fail-on-waf-block", "--origin", origin], {
+      stdout: makeBufferStream(),
+      stderr: wafFailErr,
+      color: false,
+    });
+    assert.equal(wafFailCode, 1);
+    assert.match(wafFailErr.text(), /live WAF block/);
+
+    const trainOnlyAuditPass = await runCli(
+      ["audit", "training-only.example", "--fail-on-waf-block", "--origin", origin],
+      { stdout: makeBufferStream(), stderr: makeBufferStream(), color: false },
+    );
+    assert.equal(trainOnlyAuditPass, 0);
+
+    // bots/llms --min-score in CLI and runAction
+    const llmsFailCli = await runCli(["llms", "example.com", "--min-score", "80", "--origin", origin], {
+      stdout: makeBufferStream(),
+      stderr: makeBufferStream(),
+      color: false,
+    });
+    assert.equal(llmsFailCli, 1);
+
+    const botsPassCli = await runCli(["bots", "blocked.example", "--min-score", "80", "--origin", origin], {
+      stdout: makeBufferStream(),
+      stderr: makeBufferStream(),
+      color: false,
+    });
+    assert.equal(botsPassCli, 0);
+
+    const llmsFailAction = await runAction({
+      INPUT_URL: "https://example.com/",
+      INPUT_COMMAND: "llms",
+      INPUT_MIN_SCORE: "80",
+      INPUT_ORIGIN: origin,
+    });
+    assert.equal(llmsFailAction, 1);
+
+    const botsFailAction = await runAction({
+      INPUT_URL: "https://blocked.example/",
+      INPUT_COMMAND: "bots",
+      INPUT_MIN_SCORE: "101",
+      INPUT_ORIGIN: origin,
+    }).catch(() => 2);
+    assert.equal(botsFailAction, 2);
+
+    // Conflicting & mismatched CLI flags fail fast with exit code 2
+    for (const badFlags of [
+      ["audit", "example.com", "--json", "--markdown"],
+      ["audit", "example.com", "--strict"],
+      ["bots", "example.com", "--strict"],
+      ["llms", "example.com", "--fail-on-waf-block"],
+      ["compare", "example.com", "competitor.example", "--min-score", "80"],
+      ["mcp", "--json"],
+      ["mcp", "--origin", "javascript:alert(1)"],
+    ]) {
+      const err = makeBufferStream();
+      const code = await runCli(badFlags, {
+        stdout: makeBufferStream(),
+        stderr: err,
+        color: false,
+      });
+      assert.equal(code, 2, `Expected exit 2 for ${badFlags.join(" ")}`);
+    }
+
+    // Markdown table & line sanitization
+    const auditMd = formatAuditMarkdown({
+      result: {
+        url: "https://ex|ample.com\npath",
+        scores: { overall: 50, technicalSeo: 50, aiCrawlerAccess: 50, structuredData: 50, contentCitability: 50 },
+        checks: [{ id: "check-x", status: "fail", score: 0, detail: "line1\nline2 | pipe" }],
+      },
+    });
+    assert.match(auditMd, /ex\\\|ample\.com path/);
+    assert.match(auditMd, /line1 line2 \| pipe/);
+
+    const botsMd = formatBotsMarkdown({
+      result: {
+        url: "https://example.com/robots.txt",
+        found: true,
+        status: 200,
+        summary: { score: 80 },
+        liveHttpProbes: {
+          wafMismatchCount: 1,
+          probes: [
+            {
+              bot: "OAI-SearchBot",
+              category: "ai-search",
+              robotsAllowed: true,
+              status: 403,
+              wafBlocked: true,
+              wafProvider: "CF | Edge\nWAF",
+              discrepancy: "waf-blocked-despite-robots-allow",
+            },
+          ],
+        },
+      },
+    });
+    assert.match(botsMd, /Yes \(CF \\\| Edge WAF\)/);
+
+    // geoseotest-mcp entrypoint supports --help, --version, and rejects unknown flags cleanly
+    const mcpHelpOut = makeBufferStream();
+    assert.equal(runMcpCli(["--help"], { stdout: mcpHelpOut, stderr: makeBufferStream() }), 0);
+    assert.match(mcpHelpOut.text(), /geoseotest-mcp v/);
+
+    const mcpVerOut = makeBufferStream();
+    assert.equal(runMcpCli(["--version"], { stdout: mcpVerOut, stderr: makeBufferStream() }), 0);
+    assert.equal(mcpVerOut.text().trim(), VERSION);
+
+    const mcpBadErr = makeBufferStream();
+    assert.equal(runMcpCli(["--unknown"], { stdout: makeBufferStream(), stderr: mcpBadErr }), 2);
+    assert.match(mcpBadErr.text(), /Unknown argument/);
+
+    const mcpSpawnHelp = execFileSync(
+      process.execPath,
+      [new URL("../bin/geoseotest-mcp.mjs", import.meta.url).pathname, "--help"],
+      { encoding: "utf8" },
+    );
+    assert.match(mcpSpawnHelp, /Usage:/);
   });
 });

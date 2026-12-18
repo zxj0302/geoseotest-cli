@@ -1,5 +1,9 @@
+import { readFileSync } from "node:fs";
+
 export const DEFAULT_ORIGIN = "https://geoseotest.com";
-export const VERSION = "1.0.4";
+export const VERSION = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+).version;
 
 const EXPLICIT_SCHEME_OR_URI_RE =
   /^(?:[a-z][a-z0-9+.-]*:\/\/|(?:javascript|data|vbscript|file|mailto|tel):)/i;

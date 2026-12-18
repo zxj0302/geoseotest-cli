@@ -14,15 +14,15 @@ inputs:
     required: false
     default: "audit"
   min-score:
-    description: "Fail the workflow step if the overall score is below this threshold (0-100)."
+    description: "Fail the workflow step if the command score (overall-score) is below this threshold (0-100; audit, bots, llms)."
     required: false
     default: "0"
   fail-on-error:
-    description: "Fail the workflow step if any diagnostic check reports fail (or /llms.txt is non-compliant)."
+    description: "Fail the workflow step if any diagnostic check reports fail (audit) or /llms.txt is non-compliant (llms)."
     required: false
     default: "false"
   fail-on-waf-block:
-    description: "Fail the workflow step when live HTTP probes detect WAF blocks on AI search bots."
+    description: "Fail the workflow step when live HTTP probes detect WAF blocks on AI search bots (audit, bots)."
     required: false
     default: "false"
   save-report:

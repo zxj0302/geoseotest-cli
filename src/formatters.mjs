@@ -1,5 +1,15 @@
 import { resolveOrigin } from "./client.mjs";
 
+function sanitizeInline(val) {
+  return String(val ?? "")
+    .replace(/\r?\n+/g, " ")
+    .trim();
+}
+
+function escapeMdCell(val) {
+  return sanitizeInline(val).replace(/\|/g, "\\|");
+}
+
 function makeAnsi(colorEnabled) {
   if (!colorEnabled) {
     return {
@@ -110,7 +120,7 @@ export function formatAuditMarkdown(data, opts = {}) {
   const links = extractReportLinks(data, opts.origin);
 
   const lines = [
-    `### GeoSeoTest Audit: \`${target}\``,
+    `### GeoSeoTest Audit: \`${escapeMdCell(target)}\``,
     "",
     http ? `- **HTTP:** \`${http.status ?? "—"}\` (${http.ttfbMs ?? 0} ms TTFB)` : null,
     `- **Overall Score:** **${sc.overall ?? 0}/100**`,
@@ -126,7 +136,9 @@ export function formatAuditMarkdown(data, opts = {}) {
   if (nonPass.length > 0) {
     lines.push("", "#### Actionable Findings", "");
     for (const chk of nonPass) {
-      lines.push(`- **\`${chk.status.toUpperCase()}\`** \`${chk.id}\` (${chk.score}/100): ${chk.detail}`);
+      lines.push(
+        `- **\`${sanitizeInline(chk.status).toUpperCase()}\`** \`${sanitizeInline(chk.id)}\` (${chk.score}/100): ${sanitizeInline(chk.detail)}`,
+      );
     }
   } else {
     lines.push("", "All diagnostic checks passed.");
@@ -195,7 +207,7 @@ export function formatBotsMarkdown(data) {
   const mismatchDisplay = probes.length > 0 ? `**${lhp.wafMismatchCount ?? 0}**` : "N/A";
 
   const lines = [
-    `### GeoSeoTest AI Bot & WAF Check: \`${r.url || ""}\``,
+    `### GeoSeoTest AI Bot & WAF Check: \`${escapeMdCell(r.url || "")}\``,
     "",
     `- **\`robots.txt\`:** ${r.found ? "found" : "not found"} (HTTP \`${r.status ?? "—"}\`, score **${s.score ?? 0}/100**)`,
     `- **Rules:** AI Search \`${s.aiSearchAllowed ?? 0}/${s.aiSearchTotal ?? 0}\`, AI Training \`${s.aiTrainingAllowed ?? 0}/${s.aiTrainingTotal ?? 0}\`, Search \`${s.searchAllowed ?? 0}/${s.searchTotal ?? 0}\``,
@@ -209,7 +221,9 @@ export function formatBotsMarkdown(data) {
       "| --- | --- | --- | ---: | --- | --- |",
     );
     for (const p of probes) {
-      const wafCol = p.wafBlocked ? `Yes${p.wafProvider ? ` (${p.wafProvider})` : ""}` : "No";
+      const wafCol = p.wafBlocked
+        ? `Yes${p.wafProvider ? ` (${escapeMdCell(p.wafProvider)})` : ""}`
+        : "No";
       const robotsCol =
         p.robotsAllowed === null || p.robotsAllowed === undefined
           ? "Unknown"
@@ -218,7 +232,7 @@ export function formatBotsMarkdown(data) {
             : "Block";
       const statusCol = typeof p.status === "number" && p.status > 0 ? String(p.status) : "ERR";
       lines.push(
-        `| \`${p.bot}\` | ${p.category} | ${robotsCol} | \`${statusCol}\` | ${wafCol} | ${p.discrepancy || "none"} |`,
+        `| \`${escapeMdCell(p.bot)}\` | ${escapeMdCell(p.category)} | ${robotsCol} | \`${statusCol}\` | ${wafCol} | ${escapeMdCell(p.discrepancy || "none")} |`,
       );
     }
   }
@@ -267,7 +281,7 @@ export function formatLlmsMarkdown(data) {
   const fullSize = formatFullLlmsSize(r.llmsFullTxt);
 
   const output = [
-    `### GeoSeoTest \`/llms.txt\` Validation: \`${r.url || ""}\``,
+    `### GeoSeoTest \`/llms.txt\` Validation: \`${escapeMdCell(r.url || "")}\``,
     "",
     `- **Found:** ${r.found ? "Yes" : "No"} (HTTP \`${r.status ?? "—"}\`)`,
     `- **Spec Compliant:** ${r.specCompliant ? "Yes" : "No"}`,
@@ -279,8 +293,8 @@ export function formatLlmsMarkdown(data) {
   if (issues.length > 0) {
     output.push("", "#### Issues", "");
     for (const iss of issues) {
-      const prefix = iss.code ? `\`${iss.code}\`: ` : "";
-      const text = iss.en || iss.zh || iss.message || JSON.stringify(iss);
+      const prefix = iss.code ? `\`${sanitizeInline(iss.code)}\`: ` : "";
+      const text = sanitizeInline(iss.en || iss.zh || iss.message || JSON.stringify(iss));
       output.push(`- ${prefix}${text}`);
     }
   }
@@ -339,15 +353,15 @@ export function formatCompareMarkdown(data, opts = {}) {
   const lines = [
     `### GeoSeoTest Page Comparison`,
     "",
-    `- **Page A:** \`${r.urlA || ""}\``,
-    `- **Page B:** \`${r.urlB || ""}\``,
+    `- **Page A:** \`${escapeMdCell(r.urlA || "")}\``,
+    `- **Page B:** \`${escapeMdCell(r.urlB || "")}\``,
     "",
     "| Dimension | Page A | Page B | Delta (A−B) | Winner |",
     "| --- | ---: | ---: | ---: | --- |",
   ];
   for (const [label, vA, vB, d, w] of rows) {
     const deltaStr = typeof d === "number" ? (d > 0 ? `+${d}` : String(d)) : "—";
-    lines.push(`| ${label} | ${vA ?? 0} | ${vB ?? 0} | ${deltaStr} | ${w ?? "—"} |`);
+    lines.push(`| ${label} | ${vA ?? 0} | ${vB ?? 0} | ${deltaStr} | ${escapeMdCell(w ?? "—")} |`);
   }
   const links = extractReportLinks(data, opts.origin);
   if (links) {
