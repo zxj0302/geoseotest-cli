@@ -126,6 +126,8 @@ npx skills add zxj0302/geoseotest-cli
 - Public endpoint (`https://geoseotest.com`) allows **10 `POST` requests per minute per IP**.
 - Saved reports (`--save` / `save-report: true`) are strictly link-only (`noindex`), never listed publicly, and include a live SVG score badge endpoint (`/api/badge/:id.svg`).
 - Full web workbench, 15 standalone tools, 12 copy-paste config templates, and OpenAPI 3.1 docs: **[geoseotest.com/en/api-docs](https://geoseotest.com/en/api-docs)**.
+- Live AI Bot & WAF Checker: **[geoseotest.com/en/tools/ai-bot-checker](https://geoseotest.com/en/tools/ai-bot-checker)**.
+- Side-by-Side SEO / GEO Page Compare: **[geoseotest.com/en/compare](https://geoseotest.com/en/compare)**.
 - Empirical benchmark data: **[2026 30-Site AI Crawler & `/llms.txt` Benchmark](https://geoseotest.com/en/guides/ai-crawler-llms-txt-benchmark-2026)**.
 
 ## License
