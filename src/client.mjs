@@ -1,16 +1,21 @@
 export const DEFAULT_ORIGIN = "https://geoseotest.com";
-export const VERSION = "1.0.3";
+export const VERSION = "1.0.4";
+
+const EXPLICIT_SCHEME_OR_URI_RE =
+  /^(?:[a-z][a-z0-9+.-]*:\/\/|(?:javascript|data|vbscript|file|mailto|tel):)/i;
 
 export function resolveOrigin(origin) {
   const fromArg = typeof origin === "string" ? origin.trim() : "";
   const fromEnv =
     typeof process.env.GEOSEOTEST_ORIGIN === "string" ? process.env.GEOSEOTEST_ORIGIN.trim() : "";
   const raw = fromArg || fromEnv || DEFAULT_ORIGIN;
-  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw);
-  const candidate = hasScheme ? raw : `https://${raw}`;
+  const candidate = EXPLICIT_SCHEME_OR_URI_RE.test(raw) ? raw : `https://${raw}`;
   const parsed = new URL(candidate);
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new Error(`Unsupported origin protocol: ${parsed.protocol}`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("Origin URL must not include embedded credentials.");
   }
   return parsed.origin.replace(/\/+$/, "");
 }
@@ -23,14 +28,30 @@ export function normalizeUrl(input) {
   if (!trimmed) {
     throw new Error("Target URL cannot be empty.");
   }
-  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)
+  const withScheme = EXPLICIT_SCHEME_OR_URI_RE.test(trimmed)
     ? trimmed
     : `https://${trimmed}`;
   const parsed = new URL(withScheme);
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new Error(`Unsupported URL protocol: ${parsed.protocol}`);
   }
+  if (parsed.username || parsed.password) {
+    throw new Error("Target URL must not include embedded credentials.");
+  }
   return parsed.toString();
+}
+
+export function hasAiSearchWafBlock(probeSummary) {
+  if (!probeSummary || typeof probeSummary !== "object") return false;
+  const probes = Array.isArray(probeSummary.probes) ? probeSummary.probes : [];
+  if (probes.length > 0) {
+    return probes.some(
+      (p) =>
+        p.category === "ai-search" &&
+        (Boolean(p.wafBlocked) || p.discrepancy === "waf-blocked-despite-robots-allow"),
+    );
+  }
+  return Number(probeSummary.wafMismatchCount ?? 0) > 0;
 }
 
 async function postJson(path, body, options = {}) {

@@ -49,7 +49,7 @@ const MOCK_AUDIT = {
     },
     checks: [
       { id: "http-status", status: "pass", score: 100, detail: "HTTP 200 OK" },
-      { id: "json-ld-schema", status: "warn", score: 75, detail: "Missing WebSite potentialAction" },
+      { id: "json-ld-entities", status: "warn", score: 75, detail: "Missing WebSite potentialAction" },
       {
         id: "ai-bot-http-probe",
         status: "warn",
@@ -118,6 +118,53 @@ const MOCK_ROBOTS_WAF_BLOCK = {
           wafProvider: "Cloudflare WAF",
           robotsAllowed: false,
           discrepancy: "none",
+        },
+      ],
+    },
+  },
+};
+
+const MOCK_ROBOTS_TRAINING_ONLY_BLOCK = {
+  result: {
+    url: "https://training-only.example/robots.txt",
+    found: true,
+    status: 200,
+    summary: {
+      aiSearchAllowed: 9,
+      aiSearchTotal: 9,
+      aiTrainingAllowed: 11,
+      aiTrainingTotal: 11,
+      searchAllowed: 2,
+      searchTotal: 2,
+      score: 100,
+    },
+    liveHttpProbes: {
+      targetUrl: "https://training-only.example/",
+      probedAt: "2026-12-17T12:00:00.000Z",
+      aiSearchHttpAllowed: 3,
+      aiSearchHttpTotal: 3,
+      wafMismatchCount: 1,
+      wafDetected: true,
+      probes: [
+        {
+          bot: "OAI-SearchBot",
+          category: "ai-search",
+          status: 200,
+          ok: true,
+          wafBlocked: false,
+          wafProvider: null,
+          robotsAllowed: true,
+          discrepancy: "none",
+        },
+        {
+          bot: "GPTBot",
+          category: "ai-training",
+          status: 403,
+          ok: false,
+          wafBlocked: true,
+          wafProvider: "Cloudflare WAF",
+          robotsAllowed: true,
+          discrepancy: "waf-blocked-despite-robots-allow",
         },
       ],
     },
@@ -200,10 +247,31 @@ describe("geoseotest-cli unit & integration tests", () => {
 
       res.writeHead(200, { "content-type": "application/json" });
       if (req.url === "/api/audit") {
+        if (body.url === "https://training-only.example/") {
+          res.end(
+            JSON.stringify({
+              ...MOCK_AUDIT,
+              result: {
+                ...MOCK_AUDIT.result,
+                evidence: {
+                  ...MOCK_AUDIT.result.evidence,
+                  aiBotHttpProbes: MOCK_ROBOTS_TRAINING_ONLY_BLOCK.result.liveHttpProbes,
+                },
+              },
+            }),
+          );
+          return;
+        }
         res.end(JSON.stringify(MOCK_AUDIT));
       } else if (req.url === "/api/tools/robots-txt") {
         assert.equal(body.action, "analyze");
-        res.end(JSON.stringify(MOCK_ROBOTS_WAF_BLOCK));
+        res.end(
+          JSON.stringify(
+            body.url === "https://training-only.example/"
+              ? MOCK_ROBOTS_TRAINING_ONLY_BLOCK
+              : MOCK_ROBOTS_WAF_BLOCK,
+          ),
+        );
       } else if (req.url === "/api/tools/llms-txt") {
         assert.equal(body.action, "validate");
         res.end(JSON.stringify(MOCK_LLMS));
@@ -228,12 +296,16 @@ describe("geoseotest-cli unit & integration tests", () => {
     assert.equal(normalizeUrl("example.com"), "https://example.com/");
     assert.equal(normalizeUrl("http://example.com/docs"), "http://example.com/docs");
     assert.throws(() => normalizeUrl("ftp://example.com"), /Unsupported URL protocol/);
+    assert.throws(() => normalizeUrl("javascript:alert(1)"), /Unsupported URL protocol/);
+    assert.throws(() => normalizeUrl("https://user:pass@example.com/"), /embedded credentials/);
 
     const prevEnv = process.env.GEOSEOTEST_ORIGIN;
     try {
       process.env.GEOSEOTEST_ORIGIN = "   ";
       assert.equal(resolveOrigin(undefined), "https://geoseotest.com");
       assert.throws(() => resolveOrigin("ftp://bad.example"), /Unsupported origin protocol/);
+      assert.throws(() => resolveOrigin("javascript:alert(1)"), /Unsupported origin protocol/);
+      assert.throws(() => resolveOrigin("https://u:p@bad.example"), /embedded credentials/);
     } finally {
       if (prevEnv === undefined) delete process.env.GEOSEOTEST_ORIGIN;
       else process.env.GEOSEOTEST_ORIGIN = prevEnv;
@@ -316,6 +388,14 @@ describe("geoseotest-cli unit & integration tests", () => {
     const emptyProbes = { result: { url: "https://empty.example/robots.txt", found: false, status: 404, summary: {} } };
     assert.match(formatBotsText(emptyProbes, { color: false }), /Live HTTP Probes: N\/A/);
     assert.match(formatBotsMarkdown(emptyProbes), /Silent WAF Mismatches:\*\* N\/A/);
+
+    // M1: ai-training-only WAF mismatch must not fail ai-search WAF gate
+    const trainOnlyCode = await runCli(["bots", "training-only.example", "--fail-on-waf-block", "--origin", origin], {
+      stdout: makeBufferStream(),
+      stderr: makeBufferStream(),
+      color: false,
+    });
+    assert.equal(trainOnlyCode, 0);
   });
 
   it("formats llms issues with real LocalizedIssue code and llmsFullTxt byteLength", async () => {
@@ -454,6 +534,23 @@ describe("geoseotest-cli unit & integration tests", () => {
           }),
         /Invalid min-score value/,
       );
+
+      // M1: ai-training-only WAF mismatch must not fail fail-on-waf-block in audit or bots
+      const trainAuditPass = await runAction({
+        INPUT_URL: "https://training-only.example/",
+        INPUT_COMMAND: "audit",
+        INPUT_FAIL_ON_WAF_BLOCK: "true",
+        INPUT_ORIGIN: origin,
+      });
+      assert.equal(trainAuditPass, 0);
+
+      const trainBotsPass = await runAction({
+        INPUT_URL: "https://training-only.example/",
+        INPUT_COMMAND: "bots",
+        INPUT_FAIL_ON_WAF_BLOCK: "true",
+        INPUT_ORIGIN: origin,
+      });
+      assert.equal(trainBotsPass, 0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

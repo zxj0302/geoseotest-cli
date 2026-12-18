@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {
   VERSION,
+  hasAiSearchWafBlock,
   runAiBotCheck,
   runAudit,
   runCompare,
@@ -179,12 +180,9 @@ export async function runCli(argv, io = {}) {
 
       const r = data.result ?? data;
       const lhp = r.liveHttpProbes ?? {};
-      const probes = Array.isArray(lhp.probes) ? lhp.probes : [];
-      const wafBlocked =
-        (lhp.wafMismatchCount ?? 0) > 0 ||
-        probes.some((p) => p.category === "ai-search" && Boolean(p.wafBlocked));
+      const wafBlocked = hasAiSearchWafBlock(lhp);
       if (flags.failOnWafBlock && wafBlocked) {
-        stderr.write("Gate failed: live WAF block or mismatch detected for AI bots\n");
+        stderr.write("Gate failed: live WAF block or mismatch detected for AI search bots\n");
         return 1;
       }
       return 0;

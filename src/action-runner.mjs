@@ -1,6 +1,7 @@
+import { randomBytes } from "node:crypto";
 import { appendFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { runAiBotCheck, runAudit, runLlmsTxtCheck } from "./client.mjs";
+import { hasAiSearchWafBlock, runAiBotCheck, runAudit, runLlmsTxtCheck } from "./client.mjs";
 import {
   extractReportLinks,
   formatAuditMarkdown,
@@ -33,7 +34,8 @@ function writeGithubOutput(outputs, env = process.env) {
   const lines = Object.entries(outputs).map(([k, v]) => {
     const str = String(v ?? "");
     if (str.includes("\n") || str.includes("\r")) {
-      return `${k}<<__GEOSEO_EOF__\n${str}\n__GEOSEO_EOF__`;
+      const delimiter = `GEOSEO_EOF_${randomBytes(6).toString("hex")}`;
+      return `${k}<<${delimiter}\n${str}\n${delimiter}`;
     }
     return `${k}=${str}`;
   });
@@ -69,8 +71,8 @@ export async function runAction(env = process.env) {
     const probeCheck = checks.find((c) => c.id === "ai-bot-http-probe");
     const wafMismatches =
       probeSummary?.wafMismatchCount ?? probeCheck?.evidence?.wafMismatchCount ?? 0;
-    const aiSearchWafBlocked = (probeSummary?.probes ?? []).some(
-      (p) => p.category === "ai-search" && Boolean(p.wafBlocked),
+    const aiSearchWafBlocked = hasAiSearchWafBlock(
+      probeSummary ?? { wafMismatchCount: wafMismatches },
     );
     const links = extractReportLinks(data, origin);
 
@@ -99,7 +101,7 @@ export async function runAction(env = process.env) {
       console.error(`Gate failed: ${failingChecks} diagnostic check(s) failed.`);
       return 1;
     }
-    if (failOnWafBlock && (wafMismatches > 0 || aiSearchWafBlocked)) {
+    if (failOnWafBlock && aiSearchWafBlocked) {
       console.error("Gate failed: live WAF block or mismatch detected for AI search bots.");
       return 1;
     }
@@ -110,10 +112,7 @@ export async function runAction(env = process.env) {
     const data = await runAiBotCheck({ url, origin });
     const r = data.result ?? data;
     const lhp = r.liveHttpProbes ?? {};
-    const probes = Array.isArray(lhp.probes) ? lhp.probes : [];
-    const wafBlocked =
-      (lhp.wafMismatchCount ?? 0) > 0 ||
-      probes.some((p) => p.category === "ai-search" && Boolean(p.wafBlocked));
+    const wafBlocked = hasAiSearchWafBlock(lhp);
 
     console.log(formatBotsText(data, { color: false }));
     writeStepSummary(formatBotsMarkdown(data), env);
