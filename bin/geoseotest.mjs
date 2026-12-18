@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {
   VERSION,
-  hasAiSearchWafBlock,
+  countAiSearchWafBlocks,
   resolveOrigin,
   runAiBotCheck,
   runAudit,
@@ -56,7 +56,16 @@ const ALLOWED_FLAGS_BY_COMMAND = {
   llms: new Set(["minScore", "strict", "json", "markdown", "origin"]),
   compare: new Set(["save", "json", "markdown", "origin"]),
   mcp: new Set(["origin"]),
+  help: new Set(),
 };
+
+function toFiniteScore(val) {
+  if (val === undefined || val === null || val === "" || typeof val === "boolean") {
+    return Number.NaN;
+  }
+  const n = Number(val);
+  return Number.isFinite(n) ? n : Number.NaN;
+}
 
 const FLAG_NAMES = {
   minScore: "--min-score",
@@ -110,6 +119,10 @@ export function parseCliArgs(argv) {
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
+    if (arg === "--") {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
     if (arg === "-h" || arg === "--help") flags.help = true;
     else if (arg === "-v" || arg === "--version") flags.version = true;
     else if (arg === "--fail-on-error") flags.failOnError = true;
@@ -123,25 +136,25 @@ export function parseCliArgs(argv) {
       const next = argv[++i];
       const trimmed = next === undefined ? "" : next.trim();
       const num = Number(trimmed);
-      if (!trimmed || !Number.isFinite(num) || num < 0 || num > 100) {
+      if (!trimmed || trimmed.startsWith("-") || !Number.isFinite(num) || num < 0 || num > 100) {
         throw new Error(`Invalid --min-score value: ${next ?? "(missing)"}`);
       }
       flags.minScore = num;
     } else if (arg.startsWith("--min-score=")) {
       const trimmed = arg.slice("--min-score=".length).trim();
       const num = Number(trimmed);
-      if (!trimmed || !Number.isFinite(num) || num < 0 || num > 100) {
+      if (!trimmed || trimmed.startsWith("-") || !Number.isFinite(num) || num < 0 || num > 100) {
         throw new Error(`Invalid --min-score value: ${arg}`);
       }
       flags.minScore = num;
     } else if (arg === "--origin") {
       const next = argv[++i];
       const trimmed = next === undefined ? "" : next.trim();
-      if (!trimmed) throw new Error("Missing value for --origin");
+      if (!trimmed || trimmed.startsWith("-")) throw new Error("Missing value for --origin");
       flags.origin = trimmed;
     } else if (arg.startsWith("--origin=")) {
       const trimmed = arg.slice("--origin=".length).trim();
-      if (!trimmed) throw new Error("Missing value for --origin");
+      if (!trimmed || trimmed.startsWith("-")) throw new Error("Missing value for --origin");
       flags.origin = trimmed;
     } else if (arg.startsWith("-")) {
       throw new Error(`Unknown option: ${arg}`);
@@ -175,7 +188,16 @@ export async function runCli(argv, io = {}) {
     stdout.write(`${VERSION}\n`);
     return 0;
   }
-  if (flags.help || !command || command === "help") {
+  if (flags.help) {
+    stdout.write(HELP_TEXT);
+    return 0;
+  }
+  if (!command || command === "help") {
+    const helpFlagError = validateCommandFlags("help", flags);
+    if (helpFlagError) {
+      stderr.write(`${helpFlagError}\n`);
+      return 2;
+    }
     stdout.write(HELP_TEXT);
     return 0;
   }
@@ -226,26 +248,33 @@ export async function runCli(argv, io = {}) {
       else stdout.write(`${formatAuditText(data, { color, origin: flags.origin })}\n`);
 
       const r = data.result ?? data;
-      const overall = Number(r.scores?.overall ?? 0);
+      const overall = toFiniteScore(r.scores?.overall);
       const checks = Array.isArray(r.checks) ? r.checks : [];
       const failingCount = checks.filter((c) => c.status === "fail").length;
       const probeCheck = checks.find((c) => c.id === "ai-bot-http-probe");
       const probeSummary =
-        r.evidence?.aiBotHttpProbes ?? {
-          wafMismatchCount: probeCheck?.evidence?.wafMismatchCount ?? 0,
+        r.evidence?.aiBotHttpProbes ??
+        probeCheck?.evidence ?? {
+          wafMismatchCount: 0,
         };
-      const aiSearchWafBlocked = hasAiSearchWafBlock(probeSummary);
+      const aiSearchWafBlocks = countAiSearchWafBlocks(probeSummary);
 
-      if (flags.minScore !== null && overall < flags.minScore) {
-        stderr.write(`Threshold failed: score ${overall} < --min-score ${flags.minScore}\n`);
-        return 1;
+      const gateErrors = [];
+      if (flags.minScore !== null && (!Number.isFinite(overall) || overall < flags.minScore)) {
+        gateErrors.push(
+          `Threshold failed: score ${Number.isFinite(overall) ? overall : "N/A"} < --min-score ${flags.minScore}`,
+        );
       }
       if (flags.failOnError && failingCount > 0) {
-        stderr.write(`Audit failed: ${failingCount} failing check(s)\n`);
-        return 1;
+        gateErrors.push(`Audit failed: ${failingCount} failing check(s)`);
       }
-      if (flags.failOnWafBlock && aiSearchWafBlocked) {
-        stderr.write("Gate failed: live WAF block or mismatch detected for AI search bots\n");
+      if (flags.failOnWafBlock && aiSearchWafBlocks > 0) {
+        gateErrors.push(
+          `Gate failed: live WAF block or mismatch detected for ${aiSearchWafBlocks} AI search bot(s)`,
+        );
+      }
+      if (gateErrors.length > 0) {
+        for (const msg of gateErrors) stderr.write(`${msg}\n`);
         return 1;
       }
       return 0;
@@ -267,15 +296,22 @@ export async function runCli(argv, io = {}) {
       else stdout.write(`${formatBotsText(data, { color })}\n`);
 
       const r = data.result ?? data;
-      const botScore = Number(r.summary?.score ?? 0);
+      const botScore = toFiniteScore(r.summary?.score);
       const lhp = r.liveHttpProbes ?? {};
-      const wafBlocked = hasAiSearchWafBlock(lhp);
-      if (flags.minScore !== null && botScore < flags.minScore) {
-        stderr.write(`Threshold failed: score ${botScore} < --min-score ${flags.minScore}\n`);
-        return 1;
+      const aiSearchWafBlocks = countAiSearchWafBlocks(lhp);
+      const gateErrors = [];
+      if (flags.minScore !== null && (!Number.isFinite(botScore) || botScore < flags.minScore)) {
+        gateErrors.push(
+          `Threshold failed: score ${Number.isFinite(botScore) ? botScore : "N/A"} < --min-score ${flags.minScore}`,
+        );
       }
-      if (flags.failOnWafBlock && wafBlocked) {
-        stderr.write("Gate failed: live WAF block or mismatch detected for AI search bots\n");
+      if (flags.failOnWafBlock && aiSearchWafBlocks > 0) {
+        gateErrors.push(
+          `Gate failed: live WAF block or mismatch detected for ${aiSearchWafBlocks} AI search bot(s)`,
+        );
+      }
+      if (gateErrors.length > 0) {
+        for (const msg of gateErrors) stderr.write(`${msg}\n`);
         return 1;
       }
       return 0;
@@ -297,13 +333,18 @@ export async function runCli(argv, io = {}) {
       else stdout.write(`${formatLlmsText(data, { color })}\n`);
 
       const r = data.result ?? data;
-      const llmsScore = Number(r.score ?? 0);
-      if (flags.minScore !== null && llmsScore < flags.minScore) {
-        stderr.write(`Threshold failed: score ${llmsScore} < --min-score ${flags.minScore}\n`);
-        return 1;
+      const llmsScore = toFiniteScore(r.score);
+      const gateErrors = [];
+      if (flags.minScore !== null && (!Number.isFinite(llmsScore) || llmsScore < flags.minScore)) {
+        gateErrors.push(
+          `Threshold failed: score ${Number.isFinite(llmsScore) ? llmsScore : "N/A"} < --min-score ${flags.minScore}`,
+        );
       }
       if (flags.strict && !r.specCompliant) {
-        stderr.write("Validation failed: /llms.txt is missing or not spec-compliant\n");
+        gateErrors.push("Validation failed: /llms.txt is missing or not spec-compliant");
+      }
+      if (gateErrors.length > 0) {
+        for (const msg of gateErrors) stderr.write(`${msg}\n`);
         return 1;
       }
       return 0;

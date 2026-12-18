@@ -1,8 +1,9 @@
-import { resolveOrigin } from "./client.mjs";
+import { DEFAULT_ORIGIN, resolveOrigin } from "./client.mjs";
 
 function sanitizeInline(val) {
   return String(val ?? "")
     .replace(/\r?\n+/g, " ")
+    .replace(/[\u0000-\u001f\u007f]+/g, "")
     .trim();
 }
 
@@ -12,6 +13,57 @@ function sanitizeCode(val) {
 
 function escapeMdCell(val) {
   return sanitizeInline(val).replace(/\|/g, "\\|");
+}
+
+function escapeMdUntrustedCell(val) {
+  return escapeMdCell(val)
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\[/g, "\\[")
+    .replace(/\]/g, "\\]");
+}
+
+function sanitizeUrlForMarkdown(val) {
+  return String(val ?? "")
+    .replace(/[\r\n\u0000-\u001f\u007f]+/g, "")
+    .trim()
+    .replace(/\s+/g, "%20")
+    .replace(/\(/g, "%28")
+    .replace(/\)/g, "%29")
+    .replace(/</g, "%3C")
+    .replace(/>/g, "%3E")
+    .replace(/`/g, "%60");
+}
+
+function groupBlockedRobotsBots(bots) {
+  if (!Array.isArray(bots) || bots.length === 0) return [];
+  const categoryOrder = [
+    ["ai-search", "AI Search"],
+    ["ai-training", "AI Training"],
+    ["search", "Search Engine"],
+  ];
+  const byCat = new Map();
+  for (const entry of bots) {
+    if (!entry || typeof entry !== "object" || entry.allowed !== false) continue;
+    const cat = sanitizeInline(entry.category ?? "other") || "other";
+    const name = sanitizeInline(entry.bot ?? "unknown") || "unknown";
+    if (!byCat.has(cat)) byCat.set(cat, []);
+    byCat.get(cat).push(name);
+  }
+  const grouped = [];
+  for (const [key, label] of categoryOrder) {
+    const list = byCat.get(key);
+    if (list && list.length > 0) {
+      grouped.push({ key, label, bots: list });
+      byCat.delete(key);
+    }
+  }
+  for (const [key, list] of byCat.entries()) {
+    if (list.length > 0) {
+      grouped.push({ key, label: key, bots: list });
+    }
+  }
+  return grouped;
 }
 
 function makeAnsi(colorEnabled) {
@@ -39,14 +91,22 @@ function makeAnsi(colorEnabled) {
 export function extractReportLinks(data, origin) {
   const report = data && data.report;
   if (!report || !report.id) return null;
-  const cleanOrigin = resolveOrigin(origin);
-  const sharePath = report.shareUrlEn || `/en/reports/${report.id}`;
+  let cleanOrigin;
+  try {
+    cleanOrigin = resolveOrigin(origin);
+  } catch {
+    cleanOrigin = DEFAULT_ORIGIN;
+  }
+  const safeId = sanitizeUrlForMarkdown(report.id);
+  if (!safeId) return null;
+  const rawSharePath = report.shareUrlEn || `/en/reports/${safeId}`;
+  const sharePath = sanitizeUrlForMarkdown(rawSharePath);
   const reportUrl = /^https?:\/\//i.test(sharePath)
     ? sharePath
     : `${cleanOrigin}${sharePath.startsWith("/") ? "" : "/"}${sharePath}`;
-  const badgeUrl = `${cleanOrigin}/api/badge/${report.id}.svg`;
+  const badgeUrl = `${cleanOrigin}/api/badge/${safeId}.svg`;
   return {
-    id: report.id,
+    id: safeId,
     reportUrl,
     badgeUrl,
     badgeMarkdown: `[![GeoSeoTest Score](${badgeUrl})](${reportUrl})`,
@@ -98,7 +158,7 @@ export function formatAuditText(data, opts = {}) {
     lines.push("", a.bold("Actionable Checks:"));
     for (const chk of nonPass) {
       lines.push(
-        `  ${formatStatusTag(a, chk.status)} ${chk.id} (${chk.score}/100): ${chk.detail}`,
+        `  ${formatStatusTag(a, chk.status)} ${sanitizeInline(chk.id)} (${chk.score ?? 0}/100): ${sanitizeInline(chk.detail)}`,
       );
     }
   }
@@ -141,7 +201,7 @@ export function formatAuditMarkdown(data, opts = {}) {
     lines.push("", "#### Actionable Findings", "");
     for (const chk of nonPass) {
       lines.push(
-        `- **\`${sanitizeInline(chk.status).toUpperCase()}\`** \`${sanitizeInline(chk.id)}\` (${chk.score}/100): ${sanitizeInline(chk.detail)}`,
+        `- **\`${sanitizeCode(chk.status).toUpperCase()}\`** \`${sanitizeCode(chk.id)}\` (${chk.score ?? 0}/100): ${sanitizeInline(chk.detail)}`,
       );
     }
   } else {
@@ -149,7 +209,11 @@ export function formatAuditMarkdown(data, opts = {}) {
   }
 
   if (links) {
-    lines.push("", `- **Report:** ${links.reportUrl}`, `- **Badge:** \`${links.badgeMarkdown}\``);
+    lines.push(
+      "",
+      `- **Report:** ${links.reportUrl}`,
+      `- **Badge:** \`${sanitizeCode(links.badgeMarkdown)}\``,
+    );
   }
   return lines.join("\n");
 }
@@ -159,7 +223,10 @@ export function formatBotsText(data, opts = {}) {
   const r = data?.result ?? data ?? {};
   const s = r.summary ?? {};
   const lhp = r.liveHttpProbes ?? {};
-  const probes = Array.isArray(lhp.probes) ? lhp.probes : [];
+  const probes = Array.isArray(lhp.probes)
+    ? lhp.probes.filter((p) => p && typeof p === "object")
+    : [];
+  const blockedGroups = groupBlockedRobotsBots(r.bots);
 
   const lines = [
     `${a.bold("GeoSeoTest AI Bot & WAF Check")} ${a.dim("·")} ${r.url || ""}`,
@@ -169,6 +236,13 @@ export function formatBotsText(data, opts = {}) {
     `  Search Engine: ${s.searchAllowed ?? 0}/${s.searchTotal ?? 0} allowed in robots.txt`,
   ];
 
+  if (blockedGroups.length > 0) {
+    lines.push("", a.bold("Blocked in robots.txt:"));
+    for (const group of blockedGroups) {
+      lines.push(`  ${`${group.label}:`.padEnd(15)} ${group.bots.join(", ")}`);
+    }
+  }
+
   if (probes.length > 0) {
     const mismatchCount = lhp.wafMismatchCount ?? 0;
     lines.push(
@@ -176,6 +250,7 @@ export function formatBotsText(data, opts = {}) {
       `${a.bold("Live HTTP Probes")} (${lhp.aiSearchHttpAllowed ?? 0}/${lhp.aiSearchHttpTotal ?? 0} AI search allowed; WAF mismatches: ${mismatchCount > 0 ? a.red(String(mismatchCount)) : a.green("0")})`,
     );
     for (const p of probes) {
+      const botName = sanitizeInline(p.bot ?? "unknown") || "unknown";
       const hasValidStatus = typeof p.status === "number" && p.status > 0;
       const statusLabel = !hasValidStatus
         ? a.red("ERR")
@@ -189,12 +264,14 @@ export function formatBotsText(data, opts = {}) {
             ? "allow"
             : "block";
       const wafTag = p.wafBlocked
-        ? a.red(` [WAF BLOCKED${p.wafProvider ? `: ${p.wafProvider}` : ""}]`)
+        ? a.red(` [WAF BLOCKED${p.wafProvider ? `: ${sanitizeInline(p.wafProvider)}` : ""}]`)
         : "";
       const mismatchTag =
-        p.discrepancy && p.discrepancy !== "none" ? a.yellow(` (${p.discrepancy})`) : "";
+        p.discrepancy && p.discrepancy !== "none"
+          ? a.yellow(` (${sanitizeInline(p.discrepancy)})`)
+          : "";
       lines.push(
-        `  ${p.bot.padEnd(18)} robots=${robotsLabel.padEnd(7)}  live=${statusLabel}${wafTag}${mismatchTag}`,
+        `  ${botName.padEnd(18)} robots=${robotsLabel.padEnd(7)}  live=${statusLabel}${wafTag}${mismatchTag}`,
       );
     }
   } else {
@@ -207,7 +284,10 @@ export function formatBotsMarkdown(data) {
   const r = data?.result ?? data ?? {};
   const s = r.summary ?? {};
   const lhp = r.liveHttpProbes ?? {};
-  const probes = Array.isArray(lhp.probes) ? lhp.probes : [];
+  const probes = Array.isArray(lhp.probes)
+    ? lhp.probes.filter((p) => p && typeof p === "object")
+    : [];
+  const blockedGroups = groupBlockedRobotsBots(r.bots);
   const mismatchDisplay = probes.length > 0 ? `**${lhp.wafMismatchCount ?? 0}**` : "N/A";
 
   const lines = [
@@ -218,6 +298,14 @@ export function formatBotsMarkdown(data) {
     `- **Silent WAF Mismatches:** ${mismatchDisplay}`,
   ];
 
+  if (blockedGroups.length > 0) {
+    lines.push("- **Blocked in `robots.txt`:**");
+    for (const group of blockedGroups) {
+      const formattedBots = group.bots.map((b) => `\`${sanitizeCode(b)}\``).join(", ");
+      lines.push(`  - ${sanitizeInline(group.label)}: ${formattedBots}`);
+    }
+  }
+
   if (probes.length > 0) {
     lines.push(
       "",
@@ -225,8 +313,9 @@ export function formatBotsMarkdown(data) {
       "| --- | --- | --- | ---: | --- | --- |",
     );
     for (const p of probes) {
+      const botName = sanitizeCode(p.bot ?? "unknown") || "unknown";
       const wafCol = p.wafBlocked
-        ? `Yes${p.wafProvider ? ` (${escapeMdCell(p.wafProvider)})` : ""}`
+        ? `Yes${p.wafProvider ? ` (${escapeMdUntrustedCell(p.wafProvider)})` : ""}`
         : "No";
       const robotsCol =
         p.robotsAllowed === null || p.robotsAllowed === undefined
@@ -236,7 +325,7 @@ export function formatBotsMarkdown(data) {
             : "Block";
       const statusCol = typeof p.status === "number" && p.status > 0 ? String(p.status) : "ERR";
       lines.push(
-        `| \`${escapeMdCell(sanitizeCode(p.bot))}\` | ${escapeMdCell(p.category)} | ${robotsCol} | \`${statusCol}\` | ${wafCol} | ${escapeMdCell(p.discrepancy || "none")} |`,
+        `| \`${escapeMdCell(botName)}\` | ${escapeMdCell(p.category ?? "unknown")} | ${robotsCol} | \`${statusCol}\` | ${wafCol} | ${escapeMdCell(p.discrepancy || "none")} |`,
       );
     }
   }
@@ -297,7 +386,7 @@ export function formatLlmsMarkdown(data) {
   if (issues.length > 0) {
     output.push("", "#### Issues", "");
     for (const iss of issues) {
-      const prefix = iss.code ? `\`${sanitizeInline(iss.code)}\`: ` : "";
+      const prefix = iss.code ? `\`${sanitizeCode(iss.code)}\`: ` : "";
       const text = sanitizeInline(iss.en || iss.zh || iss.message || JSON.stringify(iss));
       output.push(`- ${prefix}${text}`);
     }

@@ -9,8 +9,19 @@ import { after, before, describe, it } from "node:test";
 import { runCli } from "../bin/geoseotest.mjs";
 import { runMcpCli } from "../bin/geoseotest-mcp.mjs";
 import { runAction } from "../src/action-runner.mjs";
-import { VERSION, normalizeUrl, resolveOrigin } from "../src/client.mjs";
-import { formatAuditMarkdown, formatBotsMarkdown, formatBotsText } from "../src/formatters.mjs";
+import {
+  VERSION,
+  countAiSearchWafBlocks,
+  normalizeUrl,
+  resolveOrigin,
+} from "../src/client.mjs";
+import {
+  extractReportLinks,
+  formatAuditMarkdown,
+  formatBotsMarkdown,
+  formatBotsText,
+  formatLlmsMarkdown,
+} from "../src/formatters.mjs";
 import { handleMcpRequest, startMcpServer } from "../src/mcp-server.mjs";
 
 const MOCK_AUDIT = {
@@ -263,34 +274,113 @@ describe("geoseotest-cli unit & integration tests", () => {
           );
           return;
         }
+        if (body.url === "https://nan-score.example/") {
+          res.end(
+            JSON.stringify({
+              result: {
+                ...MOCK_AUDIT.result,
+                scores: { ...MOCK_AUDIT.result.scores, overall: "not-a-number" },
+              },
+            }),
+          );
+          return;
+        }
+        if (body.url === "https://failing-audit.example/") {
+          res.end(
+            JSON.stringify({
+              result: {
+                ...MOCK_AUDIT.result,
+                scores: { ...MOCK_AUDIT.result.scores, overall: 50 },
+                checks: [
+                  ...MOCK_AUDIT.result.checks,
+                  { id: "http-status", status: "fail", score: 0, detail: "HTTP 500" },
+                ],
+              },
+            }),
+          );
+          return;
+        }
+        if (body.url === "https://probe-check-only.example/") {
+          res.end(
+            JSON.stringify({
+              result: {
+                ...MOCK_AUDIT.result,
+                evidence: { http: { status: 200, ttfbMs: 42 } },
+                checks: [
+                  {
+                    id: "ai-bot-http-probe",
+                    status: "warn",
+                    score: 85,
+                    detail: "Training bot mismatch only",
+                    evidence: MOCK_ROBOTS_TRAINING_ONLY_BLOCK.result.liveHttpProbes,
+                  },
+                ],
+              },
+            }),
+          );
+          return;
+        }
         res.end(JSON.stringify(MOCK_AUDIT));
       } else if (req.url === "/api/tools/robots-txt") {
         assert.equal(body.action, "analyze");
         const payload =
           body.url === "https://training-only.example/"
             ? MOCK_ROBOTS_TRAINING_ONLY_BLOCK
-            : body.url === "https://low-score-bots.example/"
+            : body.url === "https://blocked-robots-list.example/"
               ? {
                   ...MOCK_ROBOTS_WAF_BLOCK,
                   result: {
                     ...MOCK_ROBOTS_WAF_BLOCK.result,
-                    url: "https://low-score-bots.example/robots.txt",
-                    summary: { ...MOCK_ROBOTS_WAF_BLOCK.result.summary, score: 60 },
-                    liveHttpProbes: {
-                      targetUrl: "https://low-score-bots.example/",
-                      probedAt: "2026-12-17T12:00:00.000Z",
-                      aiSearchHttpAllowed: 3,
-                      aiSearchHttpTotal: 3,
-                      wafMismatchCount: 0,
-                      wafDetected: false,
-                      probes: [],
+                    url: "https://blocked-robots-list.example/robots.txt",
+                    summary: {
+                      ...MOCK_ROBOTS_WAF_BLOCK.result.summary,
+                      aiSearchAllowed: 8,
+                      aiTrainingAllowed: 9,
+                      score: 70,
                     },
+                    bots: [
+                      { bot: "OAI-SearchBot", category: "ai-search", allowed: true },
+                      { bot: "PerplexityBot", category: "ai-search", allowed: false },
+                      { bot: "ClaudeBot", category: "ai-training", allowed: false },
+                      { bot: "Bytespider", category: "ai-training", allowed: false },
+                      { bot: "Googlebot", category: "search", allowed: true },
+                    ],
                   },
                 }
-              : MOCK_ROBOTS_WAF_BLOCK;
+              : body.url === "https://low-score-bots.example/"
+                ? {
+                    ...MOCK_ROBOTS_WAF_BLOCK,
+                    result: {
+                      ...MOCK_ROBOTS_WAF_BLOCK.result,
+                      url: "https://low-score-bots.example/robots.txt",
+                      summary: { ...MOCK_ROBOTS_WAF_BLOCK.result.summary, score: 60 },
+                      liveHttpProbes: {
+                        targetUrl: "https://low-score-bots.example/",
+                        probedAt: "2026-12-17T12:00:00.000Z",
+                        aiSearchHttpAllowed: 3,
+                        aiSearchHttpTotal: 3,
+                        wafMismatchCount: 0,
+                        wafDetected: false,
+                        probes: [],
+                      },
+                    },
+                  }
+                : body.url === "https://nan-bots.example/"
+                  ? {
+                      ...MOCK_ROBOTS_WAF_BLOCK,
+                      result: {
+                        ...MOCK_ROBOTS_WAF_BLOCK.result,
+                        summary: { ...MOCK_ROBOTS_WAF_BLOCK.result.summary, score: null },
+                      },
+                    }
+                  : MOCK_ROBOTS_WAF_BLOCK;
         res.end(JSON.stringify(payload));
       } else if (req.url === "/api/tools/llms-txt") {
         assert.equal(body.action, "validate");
+        if (body.url === "https://nan-llms.example/") {
+          res.end(JSON.stringify({ result: { ...MOCK_LLMS.result, score: "NaN" } }));
+          return;
+        }
         res.end(JSON.stringify(MOCK_LLMS));
       } else if (req.url === "/api/compare") {
         res.end(JSON.stringify(MOCK_COMPARE));
@@ -737,5 +827,390 @@ describe("geoseotest-cli unit & integration tests", () => {
       { encoding: "utf8" },
     );
     assert.match(mcpSpawnHelp, /Usage:/);
+  });
+
+  it("enforces v1.0.7 hardening across action-runner, origin/arg parsing, formatters, multi-gate reporting, and MCP protocol edge cases", async () => {
+    // H1: parseBool rejects non-boolean strings and falls back on whitespace
+    for (const [key, badVal] of [
+      ["INPUT_FAIL_ON_ERROR", "yes"],
+      ["INPUT_FAIL_ON_WAF_BLOCK", "1"],
+      ["INPUT_SAVE_REPORT", "ture"],
+      ["INPUT_FRESH", "0"],
+    ]) {
+      await assert.rejects(
+        () =>
+          runAction({
+            INPUT_URL: "https://example.com/",
+            INPUT_COMMAND: "audit",
+            [key]: badVal,
+            INPUT_ORIGIN: origin,
+          }),
+        /Invalid boolean value/,
+      );
+    }
+
+    recordedRequests = [];
+    const wsPass = await runAction({
+      INPUT_URL: "https://example.com/",
+      INPUT_COMMAND: "audit",
+      INPUT_FRESH: "   ",
+      INPUT_FAIL_ON_ERROR: "   ",
+      INPUT_ORIGIN: origin,
+    });
+    assert.equal(wsPass, 0);
+    assert.equal(recordedRequests.at(-1)?.body.fresh, true);
+
+    // M4: action-runner rejects inapplicable explicitly-enabled inputs per command
+    for (const envCase of [
+      { INPUT_COMMAND: "bots", INPUT_FAIL_ON_ERROR: "true" },
+      { INPUT_COMMAND: "bots", INPUT_SAVE_REPORT: "true" },
+      { INPUT_COMMAND: "bots", INPUT_FRESH: "false" },
+      { INPUT_COMMAND: "llms", INPUT_FAIL_ON_WAF_BLOCK: "true" },
+      { INPUT_COMMAND: "llms", INPUT_SAVE_REPORT: "true" },
+      { INPUT_COMMAND: "llms", INPUT_FRESH: "false" },
+    ]) {
+      await assert.rejects(
+        () =>
+          runAction({
+            INPUT_URL: "https://example.com/",
+            INPUT_ORIGIN: origin,
+            ...envCase,
+          }),
+        /not supported with command/,
+      );
+    }
+
+    // M1: formatBotsText & formatBotsMarkdown survive missing p.bot and null probe rows
+    const malformedProbes = {
+      result: {
+        url: "https://malformed.example/robots.txt",
+        found: true,
+        status: 200,
+        summary: { score: 80 },
+        liveHttpProbes: {
+          wafMismatchCount: 0,
+          probes: [null, { category: "ai-search", status: 200, ok: true }],
+        },
+      },
+    };
+    assert.match(formatBotsText(malformedProbes, { color: false }), /unknown\s+robots=unknown\s+live=HTTP 200/);
+    assert.match(formatBotsMarkdown(malformedProbes), /\| `unknown` \| ai-search \| Unknown \| `200` \|/);
+
+    // M2: blocked robots.txt bots rendered by category in text, markdown, and MCP
+    const blockedTextOut = makeBufferStream();
+    assert.equal(
+      await runCli(["bots", "blocked-robots-list.example", "--origin", origin], {
+        stdout: blockedTextOut,
+        stderr: makeBufferStream(),
+        color: false,
+      }),
+      0,
+    );
+    assert.match(blockedTextOut.text(), /Blocked in robots\.txt:/);
+    assert.match(blockedTextOut.text(), /AI Search:\s+PerplexityBot/);
+    assert.match(blockedTextOut.text(), /AI Training:\s+ClaudeBot, Bytespider/);
+
+    const mcpBlockedBots = await handleMcpRequest(
+      {
+        jsonrpc: "2.0",
+        id: 21,
+        method: "tools/call",
+        params: { name: "geoseotest_check_ai_bots", arguments: { url: "blocked-robots-list.example" } },
+      },
+      { origin },
+    );
+    assert.equal(mcpBlockedBots.result.isError, false);
+    assert.match(mcpBlockedBots.result.content[0].text, /Blocked in `robots\.txt`:/);
+    assert.match(mcpBlockedBots.result.content[0].text, /`ClaudeBot`, `Bytespider`/);
+    assert.match(mcpBlockedBots.result.content[0].text, /`PerplexityBot`/);
+
+    // M3 & M5: reject flag-swallowing --origin/--min-score, leading-hyphen hosts, //, and non-root paths
+    for (const badOrigin of [
+      "//evil.example",
+      "https://-bad.example",
+      "--json",
+      "https://proxy.example.com/geoseotest",
+      "https://proxy.example.com?foo=1",
+      "https://proxy.example.com#frag",
+    ]) {
+      assert.throws(() => resolveOrigin(badOrigin), `Expected resolveOrigin to reject ${badOrigin}`);
+    }
+    assert.equal(resolveOrigin("https://proxy.example.com/"), "https://proxy.example.com");
+    assert.throws(() => normalizeUrl("//evil.example"), /protocol-relative/);
+
+    for (const badCli of [
+      ["audit", "--origin", "--json", "https://example.com"],
+      ["audit", "--origin=--json", "https://example.com"],
+      ["audit", "--min-score", "--json", "https://example.com"],
+      ["--json", "--markdown"],
+      ["help", "--strict"],
+    ]) {
+      const code = await runCli(badCli, {
+        stdout: makeBufferStream(),
+        stderr: makeBufferStream(),
+        color: false,
+      });
+      assert.equal(code, 2, `Expected exit 2 for ${badCli.join(" ")}`);
+    }
+
+    // M3 + L4: geoseotest-mcp --origin --help fails fast (exit 2), while --help --origin bad prints help (exit 0)
+    const mcpFlagSwallowErr = makeBufferStream();
+    assert.equal(
+      runMcpCli(["--origin", "--help"], { stdout: makeBufferStream(), stderr: mcpFlagSwallowErr }),
+      2,
+    );
+    assert.match(mcpFlagSwallowErr.text(), /Missing value for --origin/);
+
+    const mcpHelpFirstOut = makeBufferStream();
+    assert.equal(
+      runMcpCli(["--help", "--origin", "javascript:alert(1)"], {
+        stdout: mcpHelpFirstOut,
+        stderr: makeBufferStream(),
+      }),
+      0,
+    );
+    assert.match(mcpHelpFirstOut.text(), /Usage:/);
+
+    const mcpVerFirstOut = makeBufferStream();
+    assert.equal(
+      runMcpCli(["--version", "--origin", "javascript:alert(1)"], {
+        stdout: mcpVerFirstOut,
+        stderr: makeBufferStream(),
+      }),
+      0,
+    );
+    assert.equal(mcpVerFirstOut.text().trim(), VERSION);
+
+    // M6: collect and report ALL failing gates in CLI & action-runner + ai-search-waf-blocks output
+    const multiErr = makeBufferStream();
+    const multiCode = await runCli(
+      ["audit", "failing-audit.example", "--min-score", "80", "--fail-on-error", "--fail-on-waf-block", "--origin", origin],
+      { stdout: makeBufferStream(), stderr: multiErr, color: false },
+    );
+    assert.equal(multiCode, 1);
+    assert.match(multiErr.text(), /Threshold failed/);
+    assert.match(multiErr.text(), /Audit failed: 1 failing check/);
+    assert.match(multiErr.text(), /live WAF block/);
+
+    const dir = mkdtempSync(join(tmpdir(), "geoseo-v107-"));
+    const outFile = join(dir, "github_output.txt");
+    try {
+      const trainActionCode = await runAction({
+        INPUT_URL: "https://training-only.example/",
+        INPUT_COMMAND: "bots",
+        INPUT_FAIL_ON_WAF_BLOCK: "true",
+        INPUT_ORIGIN: origin,
+        GITHUB_OUTPUT: outFile,
+      });
+      assert.equal(trainActionCode, 0);
+      const trainOutputs = readFileSync(outFile, "utf8");
+      assert.match(trainOutputs, /waf-mismatches=1/);
+      assert.match(trainOutputs, /ai-search-waf-blocks=0/);
+
+      const failAuditActionCode = await runAction({
+        INPUT_URL: "https://failing-audit.example/",
+        INPUT_COMMAND: "audit",
+        INPUT_MIN_SCORE: "80",
+        INPUT_FAIL_ON_ERROR: "true",
+        INPUT_FAIL_ON_WAF_BLOCK: "true",
+        INPUT_ORIGIN: origin,
+      });
+      assert.equal(failAuditActionCode, 1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+
+    // L2: -- separator, NaN score fails closed, probeCheck.evidence.probes preserved
+    assert.equal(
+      await runCli(["audit", "--origin", origin, "--", "https://example.com"], {
+        stdout: makeBufferStream(),
+        stderr: makeBufferStream(),
+        color: false,
+      }),
+      0,
+    );
+
+    assert.equal(
+      await runCli(["audit", "nan-score.example", "--min-score", "0", "--origin", origin], {
+        stdout: makeBufferStream(),
+        stderr: makeBufferStream(),
+        color: false,
+      }),
+      1,
+    );
+    assert.equal(
+      await runCli(["bots", "nan-bots.example", "--min-score", "10", "--origin", origin], {
+        stdout: makeBufferStream(),
+        stderr: makeBufferStream(),
+        color: false,
+      }),
+      1,
+    );
+    assert.equal(
+      await runCli(["llms", "nan-llms.example", "--min-score", "10", "--origin", origin], {
+        stdout: makeBufferStream(),
+        stderr: makeBufferStream(),
+        color: false,
+      }),
+      1,
+    );
+    assert.equal(
+      await runAction({
+        INPUT_URL: "https://nan-score.example/",
+        INPUT_COMMAND: "audit",
+        INPUT_MIN_SCORE: "10",
+        INPUT_ORIGIN: origin,
+      }),
+      1,
+    );
+    assert.equal(
+      await runCli(["audit", "probe-check-only.example", "--fail-on-waf-block", "--origin", origin], {
+        stdout: makeBufferStream(),
+        stderr: makeBufferStream(),
+        color: false,
+      }),
+      0,
+    );
+    assert.equal(countAiSearchWafBlocks(MOCK_ROBOTS_TRAINING_ONLY_BLOCK.result.liveHttpProbes), 0);
+
+    // L3: sanitizeCode in backticks, untrusted wafProvider escaping, and safe extractReportLinks
+    const dirtyAuditMd = formatAuditMarkdown({
+      result: {
+        url: "https://example.com/",
+        scores: { overall: 50, technicalSeo: 50, aiCrawlerAccess: 50, structuredData: 50, contentCitability: 50 },
+        checks: [{ id: "bad`id", status: "fail`x", detail: "ctrl\x07char" }],
+      },
+      report: {
+        id: "rep)\n`bad",
+        shareUrlEn: "/en/reports/rep)\n`bad",
+      },
+    });
+    assert.match(dirtyAuditMd, /\*\*`FAILX`\*\* `badid` \(0\/100\): ctrlchar/);
+    assert.doesNotMatch(dirtyAuditMd, /rep\)/);
+
+    const dirtyLlmsMd = formatLlmsMarkdown({
+      result: {
+        url: "https://example.com/llms.txt",
+        found: true,
+        status: 200,
+        specCompliant: false,
+        score: 50,
+        issues: [{ code: "BAD`CODE", en: "Issue" }],
+      },
+    });
+    assert.match(dirtyLlmsMd, /- `BADCODE`: Issue/);
+
+    const dirtyWafMd = formatBotsMarkdown({
+      result: {
+        url: "https://example.com/robots.txt",
+        found: true,
+        status: 200,
+        summary: { score: 80 },
+        liveHttpProbes: {
+          wafMismatchCount: 1,
+          probes: [
+            {
+              bot: "OAI-SearchBot",
+              category: "ai-search",
+              robotsAllowed: true,
+              status: 403,
+              wafBlocked: true,
+              wafProvider: "<img src=x>[evil](https://x.test)",
+              discrepancy: "waf-blocked-despite-robots-allow",
+            },
+          ],
+        },
+      },
+    });
+    assert.match(dirtyWafMd, /&lt;img src=x&gt;\\\[evil\\\]\(https:\/\/x\.test\)/);
+
+    const prevOriginEnv = process.env.GEOSEOTEST_ORIGIN;
+    try {
+      process.env.GEOSEOTEST_ORIGIN = "javascript:alert(1)";
+      const standaloneLinks = extractReportLinks({ report: { id: "abc)123" } });
+      assert.equal(standaloneLinks.reportUrl, "https://geoseotest.com/en/reports/abc%29123");
+      assert.equal(standaloneLinks.badgeUrl, "https://geoseotest.com/api/badge/abc%29123.svg");
+    } finally {
+      if (prevOriginEnv === undefined) delete process.env.GEOSEOTEST_ORIGIN;
+      else process.env.GEOSEOTEST_ORIGIN = prevOriginEnv;
+    }
+
+    // L5 + L7: MCP -32602 missing params/name, initialize/audit/compare, pipelined -32700 ordering, EPIPE guard, symlink
+    const missingParams = await handleMcpRequest({ jsonrpc: "2.0", id: 30, method: "tools/call" }, { origin });
+    assert.equal(missingParams.error.code, -32602);
+    const missingName = await handleMcpRequest(
+      { jsonrpc: "2.0", id: 31, method: "tools/call", params: { arguments: {} } },
+      { origin },
+    );
+    assert.equal(missingName.error.code, -32602);
+    const badArgsType = await handleMcpRequest(
+      { jsonrpc: "2.0", id: 32, method: "tools/call", params: { name: "geoseotest_audit", arguments: [] } },
+      { origin },
+    );
+    assert.equal(badArgsType.error.code, -32602);
+    const unknownTool = await handleMcpRequest(
+      { jsonrpc: "2.0", id: 33, method: "tools/call", params: { name: "no_such_tool" } },
+      { origin },
+    );
+    assert.equal(unknownTool.error.code, -32601);
+
+    const auditMcp = await handleMcpRequest(
+      { jsonrpc: "2.0", id: 34, method: "tools/call", params: { name: "geoseotest_audit", arguments: { url: "example.com" } } },
+      { origin },
+    );
+    assert.equal(auditMcp.result.isError, false);
+    assert.match(auditMcp.result.content[0].text, /Overall Score:\*\* \*\*84\/100\*\*/);
+
+    const compareMcp = await handleMcpRequest(
+      {
+        jsonrpc: "2.0",
+        id: 35,
+        method: "tools/call",
+        params: { name: "geoseotest_compare", arguments: { urlA: "example.com", urlB: "competitor.example" } },
+      },
+      { origin },
+    );
+    assert.equal(compareMcp.result.isError, false);
+    assert.match(compareMcp.result.content[0].text, /\| Overall \| 84 \| 70 \| \+14 \| A \|/);
+
+    // Pipelined initialize + invalid JSON preserves FIFO order
+    const pipeIn = new PassThrough();
+    const pipeOut = new PassThrough();
+    const pipeLines = [];
+    pipeOut.on("data", (c) => pipeLines.push(c.toString("utf8")));
+    const { done: pipeDone } = startMcpServer({ input: pipeIn, output: pipeOut, origin });
+    pipeIn.write('{"jsonrpc":"2.0","id":1,"method":"initialize"}\n{bad json\n');
+    pipeIn.end();
+    await pipeDone;
+    const parsedOut = pipeLines
+      .join("")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    assert.equal(parsedOut.length, 2);
+    assert.equal(parsedOut[0].id, 1);
+    assert.equal(parsedOut[0].result.serverInfo.version, VERSION);
+    assert.equal(parsedOut[1].error.code, -32700);
+
+    // EPIPE error on output stream does not throw uncaught exception
+    const epIn = new PassThrough();
+    const epOut = new PassThrough();
+    const epErr = makeBufferStream();
+    const { done: epDone } = startMcpServer({ input: epIn, output: epOut, stderr: epErr, origin });
+    epOut.emit("error", Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+    epIn.end();
+    await epDone;
+    assert.equal(epErr.text(), "");
+
+    // Symlink execution of geoseotest-mcp
+    const symDir = mkdtempSync(join(tmpdir(), "geoseo-mcp-sym-"));
+    const mcpLink = join(symDir, "geoseotest-mcp");
+    try {
+      symlinkSync(new URL("../bin/geoseotest-mcp.mjs", import.meta.url).pathname, mcpLink);
+      const verOut = execFileSync(process.execPath, [mcpLink, "--version"], { encoding: "utf8" });
+      assert.equal(verOut.trim(), VERSION);
+    } finally {
+      rmSync(symDir, { recursive: true, force: true });
+    }
   });
 });

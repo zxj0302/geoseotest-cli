@@ -88,7 +88,7 @@ jobs:
           fail-on-waf-block: "true"
 ```
 
-Outputs available via `${{ steps.geo.outputs.* }}`: `overall-score`, `technical-seo`, `ai-crawler-access`, `structured-data`, `content-citability`, `failing-checks`, `waf-mismatches`, `report-url`, `badge-url`.
+Outputs available via `${{ steps.geo.outputs.* }}`: `overall-score`, `technical-seo`, `ai-crawler-access`, `structured-data`, `content-citability`, `failing-checks`, `waf-mismatches` (total mismatches across all 5 probed bots), `ai-search-waf-blocks` (AI search bot blocks gated by `fail-on-waf-block`), `report-url`, `badge-url`.
 
 ---
 

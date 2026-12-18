@@ -58,8 +58,11 @@ outputs:
     description: "Count of checks with status=fail."
     value: ${{ steps.run.outputs.failing-checks }}
   waf-mismatches:
-    description: "Count of live WAF vs robots.txt mismatches."
+    description: "Total count of live WAF vs robots.txt mismatches across all 5 probed bots (including ai-training bots such as GPTBot)."
     value: ${{ steps.run.outputs.waf-mismatches }}
+  ai-search-waf-blocks:
+    description: "Count of AI search bots (OAI-SearchBot, PerplexityBot, Claude-SearchBot) blocked by WAF; fail-on-waf-block gates on this count."
+    value: ${{ steps.run.outputs.ai-search-waf-blocks }}
   report-url:
     description: "Shareable report URL when save-report is true."
     value: ${{ steps.run.outputs.report-url }}
@@ -70,7 +73,21 @@ outputs:
 runs:
   using: "composite"
   steps:
+    - id: check-node
+      name: Check Node.js version
+      shell: bash
+      run: |
+        if command -v node >/dev/null 2>&1; then
+          MAJOR=$(node -p "Number(process.versions.node.split('.')[0])" 2>/dev/null || echo 0)
+          if [ "$MAJOR" -ge 20 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+        fi
+        echo "skip=false" >> "$GITHUB_OUTPUT"
+
     - name: Setup Node.js
+      if: steps.check-node.outputs.skip != 'true'
       uses: actions/setup-node@v4
       with:
         node-version: "20"

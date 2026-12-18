@@ -13,6 +13,9 @@ export function resolveOrigin(origin) {
   const fromEnv =
     typeof process.env.GEOSEOTEST_ORIGIN === "string" ? process.env.GEOSEOTEST_ORIGIN.trim() : "";
   const raw = fromArg || fromEnv || DEFAULT_ORIGIN;
+  if (raw.startsWith("//")) {
+    throw new Error(`Invalid origin URL: protocol-relative URLs are not allowed (${raw}).`);
+  }
   const candidate = EXPLICIT_SCHEME_OR_URI_RE.test(raw) ? raw : `https://${raw}`;
   const parsed = new URL(candidate);
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
@@ -20,6 +23,12 @@ export function resolveOrigin(origin) {
   }
   if (parsed.username || parsed.password) {
     throw new Error("Origin URL must not include embedded credentials.");
+  }
+  if (!parsed.hostname || parsed.hostname.startsWith("-")) {
+    throw new Error(`Invalid origin hostname: ${parsed.hostname || raw}`);
+  }
+  if ((parsed.pathname && parsed.pathname !== "/") || parsed.search || parsed.hash || /[?#]/.test(raw)) {
+    throw new Error(`Origin URL must not include a path, query, or hash: ${raw}`);
   }
   return parsed.origin.replace(/\/+$/, "");
 }
@@ -31,6 +40,9 @@ export function normalizeUrl(input) {
   const trimmed = input.trim();
   if (!trimmed) {
     throw new Error("Target URL cannot be empty.");
+  }
+  if (trimmed.startsWith("//")) {
+    throw new Error(`Invalid target URL: protocol-relative URLs are not allowed (${trimmed}).`);
   }
   const withScheme = EXPLICIT_SCHEME_OR_URI_RE.test(trimmed)
     ? trimmed
@@ -45,17 +57,24 @@ export function normalizeUrl(input) {
   return parsed.toString();
 }
 
-export function hasAiSearchWafBlock(probeSummary) {
-  if (!probeSummary || typeof probeSummary !== "object") return false;
+export function countAiSearchWafBlocks(probeSummary) {
+  if (!probeSummary || typeof probeSummary !== "object") return 0;
   const probes = Array.isArray(probeSummary.probes) ? probeSummary.probes : [];
   if (probes.length > 0) {
-    return probes.some(
+    return probes.filter(
       (p) =>
+        p &&
+        typeof p === "object" &&
         p.category === "ai-search" &&
         (Boolean(p.wafBlocked) || p.discrepancy === "waf-blocked-despite-robots-allow"),
-    );
+    ).length;
   }
-  return Number(probeSummary.wafMismatchCount ?? 0) > 0;
+  const mismatch = Number(probeSummary.wafMismatchCount ?? 0);
+  return Number.isFinite(mismatch) && mismatch > 0 ? mismatch : 0;
+}
+
+export function hasAiSearchWafBlock(probeSummary) {
+  return countAiSearchWafBlocks(probeSummary) > 0;
 }
 
 async function postJson(path, body, options = {}) {

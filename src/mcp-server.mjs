@@ -138,8 +138,33 @@ export async function handleMcpRequest(msg, options = {}) {
 
       case "tools/call": {
         if (isNotification) return null;
-        const name = msg.params?.name;
-        const args = msg.params?.arguments ?? {};
+        if (
+          !msg.params ||
+          typeof msg.params !== "object" ||
+          Array.isArray(msg.params) ||
+          typeof msg.params.name !== "string" ||
+          !msg.params.name.trim()
+        ) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            error: { code: -32602, message: "Invalid params: missing required tool 'name'." },
+          };
+        }
+        if (
+          msg.params.arguments !== undefined &&
+          (typeof msg.params.arguments !== "object" ||
+            msg.params.arguments === null ||
+            Array.isArray(msg.params.arguments))
+        ) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            error: { code: -32602, message: "Invalid params: 'arguments' must be an object." },
+          };
+        }
+        const name = msg.params.name;
+        const args = msg.params.arguments ?? {};
         const origin = options.origin;
 
         try {
@@ -226,23 +251,49 @@ export async function handleMcpRequest(msg, options = {}) {
 export function startMcpServer(options = {}) {
   const input = options.input ?? process.stdin;
   const output = options.output ?? process.stdout;
+  const stderr = options.stderr ?? process.stderr;
   const rl = createInterface({ input, crlfDelay: Infinity });
 
   const inFlight = new Set();
+  let chain = Promise.resolve();
   let closed = false;
+  let outputClosed = false;
   let resolveDone;
   const done = new Promise((resolve) => {
     resolveDone = resolve;
   });
 
+  const onOutputError = (err) => {
+    outputClosed = true;
+    if (err && (err.code === "EPIPE" || err.code === "ERR_STREAM_DESTROYED")) {
+      rl.close();
+      return;
+    }
+    stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+  };
+
+  if (typeof output.on === "function") {
+    output.on("error", onOutputError);
+  }
+
+  const safeWrite = (payload) => {
+    if (outputClosed || output.destroyed || output.writableEnded) return;
+    try {
+      output.write(payload);
+    } catch (err) {
+      onOutputError(err);
+    }
+  };
+
   const handleLine = async (line) => {
+    if (outputClosed) return;
     const trimmed = line.trim();
     if (!trimmed) return;
     let parsed;
     try {
       parsed = JSON.parse(trimmed);
     } catch {
-      output.write(
+      safeWrite(
         `${JSON.stringify({
           jsonrpc: "2.0",
           id: null,
@@ -254,25 +305,32 @@ export function startMcpServer(options = {}) {
 
     const res = await handleMcpRequest(parsed, options);
     if (res) {
-      output.write(`${JSON.stringify(res)}\n`);
+      safeWrite(`${JSON.stringify(res)}\n`);
     }
   };
 
   rl.on("line", (line) => {
-    const task = handleLine(line)
+    const task = chain
+      .then(() => handleLine(line))
       .catch((err) => {
-        process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+        stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
       })
       .finally(() => {
         inFlight.delete(task);
       });
+    chain = task;
     inFlight.add(task);
   });
 
   rl.on("close", () => {
     if (closed) return;
     closed = true;
-    Promise.allSettled([...inFlight]).finally(() => resolveDone());
+    Promise.allSettled([...inFlight]).finally(() => {
+      if (typeof output.off === "function") {
+        output.off("error", onOutputError);
+      }
+      resolveDone();
+    });
   });
 
   return { rl, done };

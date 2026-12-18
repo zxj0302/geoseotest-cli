@@ -30,18 +30,15 @@ export function runMcpCli(argv, io = {}) {
       else if (arg === "--origin") {
         const next = argv[++i];
         const trimmed = next === undefined ? "" : next.trim();
-        if (!trimmed) throw new Error("Missing value for --origin");
+        if (!trimmed || trimmed.startsWith("-")) throw new Error("Missing value for --origin");
         origin = trimmed;
       } else if (arg.startsWith("--origin=")) {
         const trimmed = arg.slice("--origin=".length).trim();
-        if (!trimmed) throw new Error("Missing value for --origin");
+        if (!trimmed || trimmed.startsWith("-")) throw new Error("Missing value for --origin");
         origin = trimmed;
       } else {
         throw new Error(`Unknown argument: ${arg}`);
       }
-    }
-    if (origin !== undefined) {
-      origin = resolveOrigin(origin);
     }
   } catch (err) {
     stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
@@ -57,7 +54,16 @@ export function runMcpCli(argv, io = {}) {
     return 0;
   }
 
-  startMcpServer({ origin, input: io.input, output: io.output });
+  if (origin !== undefined) {
+    try {
+      origin = resolveOrigin(origin);
+    } catch (err) {
+      stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+      return 2;
+    }
+  }
+
+  startMcpServer({ origin, input: io.input, output: io.output, stderr });
   return null;
 }
 
