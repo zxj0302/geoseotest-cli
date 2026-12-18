@@ -21,7 +21,10 @@ import {
   formatAuditText,
   formatBotsMarkdown,
   formatBotsText,
+  formatCompareMarkdown,
+  formatCompareText,
   formatLlmsMarkdown,
+  formatLlmsText,
 } from "../src/formatters.mjs";
 import { handleMcpRequest, startMcpServer } from "../src/mcp-server.mjs";
 
@@ -1366,5 +1369,58 @@ describe("geoseotest-cli unit & integration tests", () => {
       }).trim();
       assert.equal(res, expected, `Unexpected check-node result for ${JSON.stringify(rawMajor)}`);
     }
+  });
+
+  it("handles null check/issue entries, non-finite check/compare scores, and llms text control chars cleanly", () => {
+    const auditPayload = {
+      result: {
+        url: "https://a.com\npath",
+        scores: { overall: 50 },
+        checks: [null, { id: "x", status: "fail", score: "bad", detail: "d\n2" }],
+      },
+    };
+    const aText = formatAuditText(auditPayload, { color: false });
+    assert.match(aText, /GeoSeoTest Audit · https:\/\/a\.com path/);
+    assert.match(aText, /\[FAIL\] x \(0\/100\): d 2/);
+
+    const aMd = formatAuditMarkdown(auditPayload);
+    assert.match(aMd, /- \*\*`FAIL`\*\* `x` \(0\/100\): d 2/);
+
+    const llmsPayload = {
+      result: {
+        url: "https://a.com/llms.txt\nx",
+        found: true,
+        status: 200,
+        score: "bad",
+        issues: [null, undefined, "raw\nissue", { code: "C\n1", en: "line1\nline2" }],
+      },
+    };
+    const lText = formatLlmsText(llmsPayload, { color: false });
+    assert.match(lText, /Score:\s+0\/100/);
+    assert.match(lText, /- raw issue/);
+    assert.match(lText, /- \[C 1\] line1 line2/);
+
+    const lMd = formatLlmsMarkdown(llmsPayload);
+    assert.match(lMd, /- \*\*Score:\*\* \*\*0\/100\*\*/);
+    assert.match(lMd, /- raw issue/);
+    assert.match(lMd, /- `C 1`: line1 line2/);
+
+    const cmpPayload = {
+      result: {
+        urlA: "a\n1",
+        urlB: "b\n2",
+        auditA: { scores: { overall: "bad" } },
+        auditB: { scores: { overall: Infinity } },
+        deltas: { overall: NaN, technicalSeo: Infinity },
+        dimensionWinners: { overall: "A\n1" },
+      },
+    };
+    const cText = formatCompareText(cmpPayload, { color: false });
+    assert.doesNotMatch(cText, /bad|NaN|Infinity/);
+    assert.match(cText, /Overall\s+A=\s*0\s+B=\s*0\s+delta=\s*—\s+winner=A 1/);
+
+    const cMd = formatCompareMarkdown(cmpPayload);
+    assert.doesNotMatch(cMd, /bad|NaN|Infinity/);
+    assert.match(cMd, /\| Overall \| 0 \| 0 \| — \| A 1 \|/);
   });
 });

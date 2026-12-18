@@ -144,7 +144,9 @@ export function formatAuditText(data, opts = {}) {
   const a = makeAnsi(opts.color !== false);
   const r = data?.result ?? data ?? {};
   const sc = r.scores ?? {};
-  const checks = Array.isArray(r.checks) ? r.checks : [];
+  const checks = Array.isArray(r.checks)
+    ? r.checks.filter((c) => c && typeof c === "object")
+    : [];
   const counts = {
     pass: checks.filter((c) => c.status === "pass").length,
     warn: checks.filter((c) => c.status === "warn").length,
@@ -152,7 +154,7 @@ export function formatAuditText(data, opts = {}) {
     info: checks.filter((c) => c.status === "info").length,
   };
   const nonPass = checks.filter((c) => c.status !== "pass");
-  const target = r.finalUrl || r.url || "";
+  const target = sanitizeInline(r.finalUrl || r.url || "");
   const http = r.evidence?.http;
   const lines = [
     `${a.bold("GeoSeoTest Audit")} ${a.dim("·")} ${target}`,
@@ -171,7 +173,7 @@ export function formatAuditText(data, opts = {}) {
     lines.push("", a.bold("Actionable Checks:"));
     for (const chk of nonPass) {
       lines.push(
-        `  ${formatStatusTag(a, chk.status)} ${sanitizeInline(chk.id)} (${chk.score ?? 0}/100): ${sanitizeInline(chk.detail)}`,
+        `  ${formatStatusTag(a, chk.status)} ${sanitizeInline(chk.id)} (${safeScore(chk.score)}/100): ${sanitizeInline(chk.detail)}`,
       );
     }
   }
@@ -190,7 +192,9 @@ export function formatAuditText(data, opts = {}) {
 export function formatAuditMarkdown(data, opts = {}) {
   const r = data?.result ?? data ?? {};
   const sc = r.scores ?? {};
-  const checks = Array.isArray(r.checks) ? r.checks : [];
+  const checks = Array.isArray(r.checks)
+    ? r.checks.filter((c) => c && typeof c === "object")
+    : [];
   const nonPass = checks.filter((c) => c.status !== "pass");
   const target = r.finalUrl || r.url || "";
   const http = r.evidence?.http;
@@ -214,7 +218,7 @@ export function formatAuditMarkdown(data, opts = {}) {
     lines.push("", "#### Actionable Findings", "");
     for (const chk of nonPass) {
       lines.push(
-        `- **\`${sanitizeCode(chk.status).toUpperCase()}\`** \`${sanitizeCode(chk.id)}\` (${chk.score ?? 0}/100): ${sanitizeInline(chk.detail)}`,
+        `- **\`${sanitizeCode(chk.status).toUpperCase()}\`** \`${sanitizeCode(chk.id)}\` (${safeScore(chk.score)}/100): ${sanitizeInline(chk.detail)}`,
       );
     }
   } else {
@@ -242,7 +246,7 @@ export function formatBotsText(data, opts = {}) {
   const blockedGroups = groupBlockedRobotsBots(r.bots);
 
   const lines = [
-    `${a.bold("GeoSeoTest AI Bot & WAF Check")} ${a.dim("·")} ${r.url || ""}`,
+    `${a.bold("GeoSeoTest AI Bot & WAF Check")} ${a.dim("·")} ${sanitizeInline(r.url || "")}`,
     `  robots.txt:    ${r.found ? a.green("found") : a.yellow("not found")} (HTTP ${r.status ?? "—"}, score ${formatScoreColor(a, s.score)})`,
     `  AI Search:     ${s.aiSearchAllowed ?? 0}/${s.aiSearchTotal ?? 0} allowed in robots.txt`,
     `  AI Training:   ${s.aiTrainingAllowed ?? 0}/${s.aiTrainingTotal ?? 0} allowed in robots.txt`,
@@ -357,11 +361,13 @@ export function formatLlmsText(data, opts = {}) {
   const a = makeAnsi(opts.color !== false);
   const r = data?.result ?? data ?? {};
   const links = Array.isArray(r.links) ? r.links : [];
-  const issues = Array.isArray(r.issues) ? r.issues : [];
+  const issues = Array.isArray(r.issues)
+    ? r.issues.filter((iss) => iss !== null && iss !== undefined)
+    : [];
   const fullSize = formatFullLlmsSize(r.llmsFullTxt);
 
   const output = [
-    `${a.bold("GeoSeoTest /llms.txt Validation")} ${a.dim("·")} ${r.url || ""}`,
+    `${a.bold("GeoSeoTest /llms.txt Validation")} ${a.dim("·")} ${sanitizeInline(r.url || "")}`,
     `  Found:          ${r.found ? a.green("yes") : a.red("no")} (HTTP ${r.status ?? "—"})`,
     `  Spec Compliant: ${r.specCompliant ? a.green("yes") : a.red("no")}`,
     `  Score:          ${formatScoreColor(a, r.score)}`,
@@ -372,9 +378,11 @@ export function formatLlmsText(data, opts = {}) {
   if (issues.length > 0) {
     output.push("", a.bold("Issues:"));
     for (const iss of issues) {
-      const tag = iss.code ? `[${iss.code}] ` : "";
-      const text = iss.en || iss.zh || iss.message || JSON.stringify(iss);
-      output.push(`  - ${tag}${text}`);
+      const isObj = typeof iss === "object";
+      const code = isObj && iss.code ? sanitizeInline(iss.code) : "";
+      const tag = code ? `[${code}] ` : "";
+      const rawText = isObj ? iss.en || iss.zh || iss.message || JSON.stringify(iss) : iss;
+      output.push(`  - ${tag}${sanitizeInline(rawText)}`);
     }
   }
   return output.join("\n");
@@ -383,7 +391,9 @@ export function formatLlmsText(data, opts = {}) {
 export function formatLlmsMarkdown(data) {
   const r = data?.result ?? data ?? {};
   const links = Array.isArray(r.links) ? r.links : [];
-  const issues = Array.isArray(r.issues) ? r.issues : [];
+  const issues = Array.isArray(r.issues)
+    ? r.issues.filter((iss) => iss !== null && iss !== undefined)
+    : [];
   const fullSize = formatFullLlmsSize(r.llmsFullTxt);
 
   const output = [
@@ -399,9 +409,11 @@ export function formatLlmsMarkdown(data) {
   if (issues.length > 0) {
     output.push("", "#### Issues", "");
     for (const iss of issues) {
-      const prefix = iss.code ? `\`${sanitizeCode(iss.code)}\`: ` : "";
-      const text = sanitizeInline(iss.en || iss.zh || iss.message || JSON.stringify(iss));
-      output.push(`- ${prefix}${text}`);
+      const isObj = typeof iss === "object";
+      const code = isObj && iss.code ? sanitizeCode(iss.code) : "";
+      const prefix = code ? `\`${code}\`: ` : "";
+      const rawText = isObj ? iss.en || iss.zh || iss.message || JSON.stringify(iss) : iss;
+      output.push(`- ${prefix}${sanitizeInline(rawText)}`);
     }
   }
   return output.join("\n");
@@ -425,14 +437,17 @@ export function formatCompareText(data, opts = {}) {
 
   const lines = [
     `${a.bold("GeoSeoTest Page Comparison")}`,
-    `  Page A: ${r.urlA || ""}`,
-    `  Page B: ${r.urlB || ""}`,
+    `  Page A: ${sanitizeInline(r.urlA || "")}`,
+    `  Page B: ${sanitizeInline(r.urlB || "")}`,
     "",
   ];
   for (const [label, vA, vB, d, w] of rows) {
-    const deltaStr = typeof d === "number" ? (d > 0 ? `+${d}` : String(d)) : "—";
+    const scoreA = safeScore(vA);
+    const scoreB = safeScore(vB);
+    const deltaStr =
+      typeof d === "number" && Number.isFinite(d) ? (d > 0 ? `+${d}` : String(d)) : "—";
     lines.push(
-      `  ${label.padEnd(19)} A=${String(vA ?? 0).padStart(3)}  B=${String(vB ?? 0).padStart(3)}  delta=${deltaStr.padStart(4)}  winner=${w ?? "—"}`,
+      `  ${label.padEnd(19)} A=${String(scoreA).padStart(3)}  B=${String(scoreB).padStart(3)}  delta=${deltaStr.padStart(4)}  winner=${sanitizeInline(w ?? "—")}`,
     );
   }
   const links = extractReportLinks(data, opts.origin);
@@ -466,8 +481,11 @@ export function formatCompareMarkdown(data, opts = {}) {
     "| --- | ---: | ---: | ---: | --- |",
   ];
   for (const [label, vA, vB, d, w] of rows) {
-    const deltaStr = typeof d === "number" ? (d > 0 ? `+${d}` : String(d)) : "—";
-    lines.push(`| ${label} | ${vA ?? 0} | ${vB ?? 0} | ${deltaStr} | ${escapeMdCell(w ?? "—")} |`);
+    const scoreA = safeScore(vA);
+    const scoreB = safeScore(vB);
+    const deltaStr =
+      typeof d === "number" && Number.isFinite(d) ? (d > 0 ? `+${d}` : String(d)) : "—";
+    lines.push(`| ${label} | ${scoreA} | ${scoreB} | ${deltaStr} | ${escapeMdCell(w ?? "—")} |`);
   }
   const links = extractReportLinks(data, opts.origin);
   if (links) {

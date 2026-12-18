@@ -1,6 +1,6 @@
 {
   "name": "geoseotest-cli",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "CLI, GitHub Action, and MCP server for GeoSeoTest (GEO & Technical SEO audits, 22 AI crawlers, live WAF 403 probes, /llms.txt validation).",
   "type": "module",
   "license": "MIT",

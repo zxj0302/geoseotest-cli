@@ -40,7 +40,7 @@ export const TOOLS = [
   {
     name: "geoseotest_check_ai_bots",
     description:
-      "Inspect robots.txt RFC 9309 rules for 22 AI search/training bots and run 5 live HTTP probes (OAI-SearchBot, PerplexityBot, Claude-SearchBot, GPTBot, Googlebot) to detect silent edge WAF 403/429 blocks.",
+      "Inspect robots.txt RFC 9309 rules for 22 AI & search bots and run 5 live HTTP probes (OAI-SearchBot, PerplexityBot, Claude-SearchBot, GPTBot, Googlebot) to detect silent edge WAF 403/429 blocks.",
     inputSchema: {
       type: "object",
       properties: {

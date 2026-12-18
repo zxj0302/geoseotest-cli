@@ -260,7 +260,9 @@ export async function runCli(argv, io = {}) {
 
       const r = data.result ?? data;
       const overall = toFiniteScore(r.scores?.overall);
-      const checks = Array.isArray(r.checks) ? r.checks : [];
+      const checks = Array.isArray(r.checks)
+        ? r.checks.filter((c) => c && typeof c === "object")
+        : [];
       const failingCount = checks.filter((c) => c.status === "fail").length;
       const probeCheck = checks.find((c) => c.id === "ai-bot-http-probe");
       const probeSummary =

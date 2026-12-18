@@ -111,7 +111,9 @@ export async function runAction(env = process.env) {
     const r = data.result ?? data;
     const sc = r.scores ?? {};
     const overallScore = toFiniteScore(sc.overall);
-    const checks = Array.isArray(r.checks) ? r.checks : [];
+    const checks = Array.isArray(r.checks)
+      ? r.checks.filter((c) => c && typeof c === "object")
+      : [];
     const failingChecks = checks.filter((c) => c.status === "fail").length;
     const probeCheck = checks.find((c) => c.id === "ai-bot-http-probe");
     const probeSummary = r.evidence?.aiBotHttpProbes ?? probeCheck?.evidence;

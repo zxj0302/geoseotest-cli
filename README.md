@@ -9,7 +9,7 @@ Zero-dependency CLI, GitHub Action, stdio MCP server, and Agent Skill for **[Geo
 ## Features
 
 - **4-Pillar GEO & SEO Audit (`audit`)**: Scores Technical SEO (`25%`), AI Crawler Access (`20%`), Structured Data (`20%`), and Content & Passage Citability (`35%`), with CI thresholds (`--min-score`, `--fail-on-error`) and shareable report + SVG badge links (`--save`).
-- **AI Bot & Live WAF Checker (`bots`)**: Parses `robots.txt` for 22 AI search/training crawlers and fires 5 live HTTP probes (`OAI-SearchBot`, `PerplexityBot`, `Claude-SearchBot`, `GPTBot`, `Googlebot`) to detect silent Cloudflare/CDN HTTP `403` or `429` blocks.
+- **AI Bot & Live WAF Checker (`bots`)**: Parses `robots.txt` for 22 AI & search crawlers and fires 5 live HTTP probes (`OAI-SearchBot`, `PerplexityBot`, `Claude-SearchBot`, `GPTBot`, `Googlebot`) to detect silent Cloudflare/CDN HTTP `403` or `429` blocks.
 - **`/llms.txt` Validator (`llms`)**: Checks `llmstxt.org` structure, link count, token budget, and `/llms-full.txt` pairing.
 - **Page Comparison (`compare`)**: Compares two URLs side by side across all 4 dimensions and crawler policies.
 - **GitHub Action (`action.yml`)**: Drops into release or PR workflows, posts Markdown reports to `$GITHUB_STEP_SUMMARY`, and exports scores/badges as step outputs.
@@ -46,10 +46,14 @@ geoseotest https://example.com
 ```
 
 Useful flags:
-- `--json` — print raw JSON from `geoseotest.com/api/*`
-- `--markdown` — print GitHub-Flavored Markdown tables
-- `--no-fresh` — allow cached results within the 120s TTL
-- `--origin <url>` — point to a custom/self-hosted GeoSeoTest instance (or set `GEOSEOTEST_ORIGIN`)
+- `--min-score <0-100>` — exit `1` if score is below threshold (`audit`, `bots`, `llms`)
+- `--fail-on-error` — exit `1` if any diagnostic check fails (`audit`)
+- `--fail-on-waf-block` — exit `1` if live WAF blocks AI search bots (`audit`, `bots`)
+- `--strict` — exit `1` if `/llms.txt` is missing or non-compliant (`llms`)
+- `--save` — save shareable web report & SVG badge link (`audit`, `compare`)
+- `--no-fresh` — allow cached results within the 120s TTL (`audit`)
+- `--json` / `--markdown` — print raw JSON or GitHub-Flavored Markdown tables
+- `--origin <url>` — point to a custom/self-hosted GeoSeoTest instance (or set `GEOSEOTEST_ORIGIN`; also supported by standalone `geoseotest-mcp [--origin <url>]`)
 
 Exit codes: `0` pass, `1` threshold/gate failed, `2` invalid input or network/API error.
 
