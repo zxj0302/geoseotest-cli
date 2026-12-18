@@ -6,6 +6,10 @@ function sanitizeInline(val) {
     .trim();
 }
 
+function sanitizeCode(val) {
+  return sanitizeInline(val).replace(/`/g, "");
+}
+
 function escapeMdCell(val) {
   return sanitizeInline(val).replace(/\|/g, "\\|");
 }
@@ -120,7 +124,7 @@ export function formatAuditMarkdown(data, opts = {}) {
   const links = extractReportLinks(data, opts.origin);
 
   const lines = [
-    `### GeoSeoTest Audit: \`${escapeMdCell(target)}\``,
+    `### GeoSeoTest Audit: \`${sanitizeCode(target)}\``,
     "",
     http ? `- **HTTP:** \`${http.status ?? "—"}\` (${http.ttfbMs ?? 0} ms TTFB)` : null,
     `- **Overall Score:** **${sc.overall ?? 0}/100**`,
@@ -207,7 +211,7 @@ export function formatBotsMarkdown(data) {
   const mismatchDisplay = probes.length > 0 ? `**${lhp.wafMismatchCount ?? 0}**` : "N/A";
 
   const lines = [
-    `### GeoSeoTest AI Bot & WAF Check: \`${escapeMdCell(r.url || "")}\``,
+    `### GeoSeoTest AI Bot & WAF Check: \`${sanitizeCode(r.url || "")}\``,
     "",
     `- **\`robots.txt\`:** ${r.found ? "found" : "not found"} (HTTP \`${r.status ?? "—"}\`, score **${s.score ?? 0}/100**)`,
     `- **Rules:** AI Search \`${s.aiSearchAllowed ?? 0}/${s.aiSearchTotal ?? 0}\`, AI Training \`${s.aiTrainingAllowed ?? 0}/${s.aiTrainingTotal ?? 0}\`, Search \`${s.searchAllowed ?? 0}/${s.searchTotal ?? 0}\``,
@@ -232,7 +236,7 @@ export function formatBotsMarkdown(data) {
             : "Block";
       const statusCol = typeof p.status === "number" && p.status > 0 ? String(p.status) : "ERR";
       lines.push(
-        `| \`${escapeMdCell(p.bot)}\` | ${escapeMdCell(p.category)} | ${robotsCol} | \`${statusCol}\` | ${wafCol} | ${escapeMdCell(p.discrepancy || "none")} |`,
+        `| \`${escapeMdCell(sanitizeCode(p.bot))}\` | ${escapeMdCell(p.category)} | ${robotsCol} | \`${statusCol}\` | ${wafCol} | ${escapeMdCell(p.discrepancy || "none")} |`,
       );
     }
   }
@@ -281,7 +285,7 @@ export function formatLlmsMarkdown(data) {
   const fullSize = formatFullLlmsSize(r.llmsFullTxt);
 
   const output = [
-    `### GeoSeoTest \`/llms.txt\` Validation: \`${escapeMdCell(r.url || "")}\``,
+    `### GeoSeoTest \`/llms.txt\` Validation: \`${sanitizeCode(r.url || "")}\``,
     "",
     `- **Found:** ${r.found ? "Yes" : "No"} (HTTP \`${r.status ?? "—"}\`)`,
     `- **Spec Compliant:** ${r.specCompliant ? "Yes" : "No"}`,
@@ -353,8 +357,8 @@ export function formatCompareMarkdown(data, opts = {}) {
   const lines = [
     `### GeoSeoTest Page Comparison`,
     "",
-    `- **Page A:** \`${escapeMdCell(r.urlA || "")}\``,
-    `- **Page B:** \`${escapeMdCell(r.urlB || "")}\``,
+    `- **Page A:** \`${sanitizeCode(r.urlA || "")}\``,
+    `- **Page B:** \`${sanitizeCode(r.urlB || "")}\``,
     "",
     "| Dimension | Page A | Page B | Delta (A−B) | Winner |",
     "| --- | ---: | ---: | ---: | --- |",

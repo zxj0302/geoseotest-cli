@@ -266,13 +266,29 @@ describe("geoseotest-cli unit & integration tests", () => {
         res.end(JSON.stringify(MOCK_AUDIT));
       } else if (req.url === "/api/tools/robots-txt") {
         assert.equal(body.action, "analyze");
-        res.end(
-          JSON.stringify(
-            body.url === "https://training-only.example/"
-              ? MOCK_ROBOTS_TRAINING_ONLY_BLOCK
-              : MOCK_ROBOTS_WAF_BLOCK,
-          ),
-        );
+        const payload =
+          body.url === "https://training-only.example/"
+            ? MOCK_ROBOTS_TRAINING_ONLY_BLOCK
+            : body.url === "https://low-score-bots.example/"
+              ? {
+                  ...MOCK_ROBOTS_WAF_BLOCK,
+                  result: {
+                    ...MOCK_ROBOTS_WAF_BLOCK.result,
+                    url: "https://low-score-bots.example/robots.txt",
+                    summary: { ...MOCK_ROBOTS_WAF_BLOCK.result.summary, score: 60 },
+                    liveHttpProbes: {
+                      targetUrl: "https://low-score-bots.example/",
+                      probedAt: "2026-12-17T12:00:00.000Z",
+                      aiSearchHttpAllowed: 3,
+                      aiSearchHttpTotal: 3,
+                      wafMismatchCount: 0,
+                      wafDetected: false,
+                      probes: [],
+                    },
+                  },
+                }
+              : MOCK_ROBOTS_WAF_BLOCK;
+        res.end(JSON.stringify(payload));
       } else if (req.url === "/api/tools/llms-txt") {
         assert.equal(body.action, "validate");
         res.end(JSON.stringify(MOCK_LLMS));
@@ -618,6 +634,13 @@ describe("geoseotest-cli unit & integration tests", () => {
     });
     assert.equal(botsPassCli, 0);
 
+    const botsFailCli = await runCli(["bots", "low-score-bots.example", "--min-score", "80", "--origin", origin], {
+      stdout: makeBufferStream(),
+      stderr: makeBufferStream(),
+      color: false,
+    });
+    assert.equal(botsFailCli, 1);
+
     const llmsFailAction = await runAction({
       INPUT_URL: "https://example.com/",
       INPUT_COMMAND: "llms",
@@ -627,14 +650,14 @@ describe("geoseotest-cli unit & integration tests", () => {
     assert.equal(llmsFailAction, 1);
 
     const botsFailAction = await runAction({
-      INPUT_URL: "https://blocked.example/",
+      INPUT_URL: "https://low-score-bots.example/",
       INPUT_COMMAND: "bots",
-      INPUT_MIN_SCORE: "101",
+      INPUT_MIN_SCORE: "80",
       INPUT_ORIGIN: origin,
-    }).catch(() => 2);
-    assert.equal(botsFailAction, 2);
+    });
+    assert.equal(botsFailAction, 1);
 
-    // Conflicting & mismatched CLI flags fail fast with exit code 2
+    // Conflicting, mismatched, and extra positional arguments fail fast with exit code 2
     for (const badFlags of [
       ["audit", "example.com", "--json", "--markdown"],
       ["audit", "example.com", "--strict"],
@@ -643,6 +666,12 @@ describe("geoseotest-cli unit & integration tests", () => {
       ["compare", "example.com", "competitor.example", "--min-score", "80"],
       ["mcp", "--json"],
       ["mcp", "--origin", "javascript:alert(1)"],
+      ["mcp", "extra"],
+      ["https://example.com", "https://other.com"],
+      ["audit", "https://example.com", "https://other.com"],
+      ["bots", "https://example.com", "extra"],
+      ["llms", "https://example.com", "extra"],
+      ["compare", "a.example", "b.example", "c.example"],
     ]) {
       const err = makeBufferStream();
       const code = await runCli(badFlags, {
@@ -653,15 +682,16 @@ describe("geoseotest-cli unit & integration tests", () => {
       assert.equal(code, 2, `Expected exit 2 for ${badFlags.join(" ")}`);
     }
 
-    // Markdown table & line sanitization
+    // Markdown pipe escaping is scoped to table cells; headings keep verbatim pipes
     const auditMd = formatAuditMarkdown({
       result: {
-        url: "https://ex|ample.com\npath",
+        url: "https://ex|ample.com\npath`quote",
         scores: { overall: 50, technicalSeo: 50, aiCrawlerAccess: 50, structuredData: 50, contentCitability: 50 },
         checks: [{ id: "check-x", status: "fail", score: 0, detail: "line1\nline2 | pipe" }],
       },
     });
-    assert.match(auditMd, /ex\\\|ample\.com path/);
+    assert.match(auditMd, /`https:\/\/ex\|ample\.com pathquote`/);
+    assert.doesNotMatch(auditMd, /ex\\\|ample/);
     assert.match(auditMd, /line1 line2 \| pipe/);
 
     const botsMd = formatBotsMarkdown({

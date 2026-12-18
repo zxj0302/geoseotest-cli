@@ -187,6 +187,10 @@ export async function runCli(argv, io = {}) {
   }
 
   if (command === "mcp") {
+    if (args.length > 0) {
+      stderr.write(`Unexpected argument(s) for 'mcp': ${args.join(" ")}\n`);
+      return 2;
+    }
     try {
       const resolvedOrigin =
         flags.origin !== undefined ? resolveOrigin(flags.origin) : undefined;
@@ -200,6 +204,12 @@ export async function runCli(argv, io = {}) {
 
   try {
     if (command === "audit") {
+      if (args.length > 1) {
+        stderr.write(
+          "Too many arguments for 'audit'. Use 'geoseotest compare <urlA> <urlB>' to compare two URLs.\n",
+        );
+        return 2;
+      }
       const target = args[0];
       if (!target) {
         stderr.write("Usage: geoseotest audit <url> [options]\n");
@@ -242,6 +252,10 @@ export async function runCli(argv, io = {}) {
     }
 
     if (command === "bots") {
+      if (args.length > 1) {
+        stderr.write(`Unexpected extra argument(s) for 'bots': ${args.slice(1).join(" ")}\n`);
+        return 2;
+      }
       const target = args[0];
       if (!target) {
         stderr.write("Usage: geoseotest bots <url> [options]\n");
@@ -268,6 +282,10 @@ export async function runCli(argv, io = {}) {
     }
 
     if (command === "llms") {
+      if (args.length > 1) {
+        stderr.write(`Unexpected extra argument(s) for 'llms': ${args.slice(1).join(" ")}\n`);
+        return 2;
+      }
       const target = args[0];
       if (!target) {
         stderr.write("Usage: geoseotest llms <url> [options]\n");
@@ -292,6 +310,10 @@ export async function runCli(argv, io = {}) {
     }
 
     if (command === "compare") {
+      if (args.length > 2) {
+        stderr.write(`Unexpected extra argument(s) for 'compare': ${args.slice(2).join(" ")}\n`);
+        return 2;
+      }
       const [urlA, urlB] = args;
       if (!urlA || !urlB) {
         stderr.write("Usage: geoseotest compare <urlA> <urlB> [options]\n");
