@@ -1,5 +1,7 @@
 # geoseotest-cli
 
+[![zxj0302/geoseotest-cli MCP server](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli/badges/score.svg)](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli)
+
 Zero-dependency CLI, GitHub Action, stdio MCP server, and Agent Skill for **[GeoSeoTest](https://geoseotest.com/en)** — deterministic **GEO (Generative Engine Optimization)** and **Technical SEO** diagnostics powered by live HTTP traces, 22-bot RFC 9309 evaluation, 5 live WAF probes, `/llms.txt` validation, JSON-LD entity inspection, and passage citability scoring.
 
 **No sign-up, no external paid API keys, and zero runtime dependencies** (Node.js 20+ native `fetch`).
@@ -118,6 +120,15 @@ Or install as an Agent Skill:
 ```bash
 npx skills add zxj0302/geoseotest-cli
 ```
+
+### Glama MCP Directory
+
+This MCP server is listed on **[Glama](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli)**, where you can:
+
+- browse the server's 4 tools (`geoseotest_audit`, `geoseotest_check_ai_bots`, `geoseotest_validate_llms_txt`, `geoseotest_compare`) and check its quality score
+- inspect the server configuration and test it online using **[MCP Inspector](https://glama.ai/mcp/inspector)** before installing locally
+
+[![zxj0302/geoseotest-cli MCP server](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli/badges/score.svg)](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli)
 
 ---
 
