@@ -1,69 +1,193 @@
 # geoseotest-cli
 
+[![npm version](https://img.shields.io/npm/v/geoseotest-cli)](https://www.npmjs.com/package/geoseotest-cli)
+[![CI](https://github.com/zxj0302/geoseotest-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/zxj0302/geoseotest-cli/actions/workflows/ci.yml)
+[![Node.js](https://img.shields.io/node/v/geoseotest-cli)](https://nodejs.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 [![zxj0302/geoseotest-cli MCP server](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli/badges/score.svg)](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli)
 
-Zero-dependency CLI, GitHub Action, stdio MCP server, and Agent Skill for **[GeoSeoTest](https://geoseotest.com/en)** — deterministic **GEO (Generative Engine Optimization)** and **Technical SEO** diagnostics powered by live HTTP traces, 22-bot RFC 9309 evaluation, 5 live WAF probes, `/llms.txt` validation, JSON-LD entity inspection, and passage citability scoring.
+Zero-dependency CLI, GitHub Action, stdio MCP server (`io.github.zxj0302/geoseotest-cli`), and Agent Skill for **[GeoSeoTest](https://geoseotest.com/en)** — deterministic **GEO (Generative Engine Optimization)** and **Technical SEO** diagnostics powered by live HTTP traces, 22-bot RFC 9309 `robots.txt` evaluation, 5 live WAF HTTP probes, `/llms.txt` validation, JSON-LD entity inspection, and passage citability scoring.
 
 **No sign-up, no external paid API keys, and zero runtime dependencies** (Node.js 20+ native `fetch`).
 
+[Web Workbench](https://geoseotest.com/en) · [Sample PDF Report](https://geoseotest.com/en/reports) · [OpenAPI 3.1 Docs](https://geoseotest.com/en/api-docs) · [30-Site Benchmark](https://geoseotest.com/en/guides/ai-crawler-llms-txt-benchmark-2026) · [Glama Listing](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli)
+
 ---
 
-## Features
+## Why GeoSeoTest?
 
-- **4-Pillar GEO & SEO Audit (`audit`)**: Scores Technical SEO (`25%`), AI Crawler Access (`20%`), Structured Data (`20%`), and Content & Passage Citability (`35%`), with CI thresholds (`--min-score`, `--fail-on-error`) and shareable report + SVG badge links (`--save`).
-- **AI Bot & Live WAF Checker (`bots`)**: Parses `robots.txt` for 22 AI & search crawlers and fires 5 live HTTP probes (`OAI-SearchBot`, `PerplexityBot`, `Claude-SearchBot`, `GPTBot`, `Googlebot`) to detect silent Cloudflare/CDN HTTP `403` or `429` blocks.
-- **`/llms.txt` Validator (`llms`)**: Checks `llmstxt.org` structure, link count, token budget, and `/llms-full.txt` pairing.
-- **Page Comparison (`compare`)**: Compares two URLs side by side across all 4 dimensions and crawler policies.
-- **GitHub Action (`action.yml`)**: Drops into release or PR workflows, posts Markdown reports to `$GITHUB_STEP_SUMMARY`, and exports scores/badges as step outputs.
-- **Stdio MCP Server (`geoseotest-mcp`)**: Exposes `geoseotest_audit`, `geoseotest_check_ai_bots`, `geoseotest_validate_llms_txt`, and `geoseotest_compare` to Claude Code, Claude Desktop, Cursor, and Antigravity.
+In our [2026 30-Site AI Crawler & `/llms.txt` Benchmark](https://geoseotest.com/en/guides/ai-crawler-llms-txt-benchmark-2026) (`29` reachable root domains), static `robots.txt` checks missed real edge issues:
+
+- **17.2% (5/29)** of audited sites returned HTTP `403` or `429` on live bot probes even though their `robots.txt` allowed those bots.
+- **51.7% (15/29)** served a spec-compliant `/llms.txt` file.
+- **48.3% (14/29)** had no JSON-LD structured data on their homepage.
+
+`geoseotest-cli` turns those checks into a single terminal command, CI quality gate, or MCP tool call.
+
+---
+
+## Quick Start
+
+Run directly with `npx` (no installation required):
+
+```bash
+npx geoseotest-cli https://geoseotest.com/en
+```
+
+Example output:
+
+```text
+GeoSeoTest Audit · https://geoseotest.com/en
+HTTP 200 · 0 ms TTFB
+
+  Overall:            97/100
+  Technical SEO:      100/100
+  AI Crawler Access:  100/100
+  Structured Data:    90/100
+  Content Citability: 96/100
+
+Checks: 16 pass / 0 warn / 0 fail
+```
+
+Check `robots.txt` rules plus 5 live WAF HTTP probes:
+
+```bash
+npx geoseotest-cli bots https://geoseotest.com/en --fail-on-waf-block
+```
+
+```text
+GeoSeoTest AI Bot & WAF Check · https://geoseotest.com/robots.txt
+  robots.txt:    found (HTTP 200, score 100/100)
+  AI Search:     9/9 allowed in robots.txt
+  AI Training:   11/11 allowed in robots.txt
+  Search Engine: 2/2 allowed in robots.txt
+
+Live HTTP Probes (3/3 AI search allowed; WAF mismatches: 0)
+  OAI-SearchBot      robots=allow    live=HTTP 200
+  PerplexityBot      robots=allow    live=HTTP 200
+  Claude-SearchBot   robots=allow    live=HTTP 200
+  GPTBot             robots=allow    live=HTTP 200
+  Googlebot          robots=allow    live=HTTP 200
+```
 
 ---
 
 ## 1. CLI Usage
 
-Run directly without pre-installing via [npm (`geoseotest-cli`)](https://www.npmjs.com/package/geoseotest-cli):
+### Commands
+
+| Command | Description |
+| :--- | :--- |
+| `geoseotest <url>` / `geoseotest audit <url>` | Run a 16-check, 4-pillar GEO & Technical SEO audit (`Technical SEO 25%`, `AI Crawler Access 20%`, `Structured Data 20%`, `Content Citability 35%`). |
+| `geoseotest bots <url>` | Evaluate 22 AI & search bots under RFC 9309 and fire 5 live HTTP probes (`OAI-SearchBot`, `PerplexityBot`, `Claude-SearchBot`, `GPTBot`, `Googlebot`) to detect silent WAF `403`/`429` blocks. |
+| `geoseotest llms <url>` | Validate `/llms.txt` and `/llms-full.txt` against `llmstxt.org` conventions (H1, blockquote summary, H2 sections, relative URLs, token budget). |
+| `geoseotest compare <urlA> <urlB>` | Compare two URLs side by side across all 4 pillars and crawler policies. |
+| `geoseotest mcp` | Start the stdio MCP server (also exposed as standalone `geoseotest-mcp`). |
+
+### Examples
 
 ```bash
-# Quick audit (passing a URL/domain directly runs `audit`)
-npx geoseotest-cli https://example.com
-
-# Single-URL GEO & SEO audit with CI score/WAF gates + shareable report link
+# Single-URL audit with score & WAF gates + shareable report link
 npx geoseotest-cli audit https://example.com --min-score 80 --fail-on-waf-block --save
 
-# Check 22 AI bots in robots.txt + 5 live WAF HTTP probes
+# Check 22 AI bots in robots.txt + 5 live WAF probes
 npx geoseotest-cli bots https://example.com --fail-on-waf-block
 
-# Validate /llms.txt
+# Enforce strict /llms.txt compliance
 npx geoseotest-cli llms https://example.com --strict
 
-# Compare your page against a competitor
+# Side-by-side comparison against a competitor
 npx geoseotest-cli compare https://example.com https://llmstxt.org
 ```
 
-Or install globally (you can also run directly from GitHub via `npx github:zxj0302/geoseotest-cli ...`):
+Install globally (or run directly from GitHub with `npx github:zxj0302/geoseotest-cli <url>`):
 
 ```bash
 npm install -g geoseotest-cli
 geoseotest https://example.com
 ```
 
-Useful flags:
-- `--min-score <0-100>` — exit `1` if score is below threshold (`audit`, `bots`, `llms`)
-- `--fail-on-error` — exit `1` if any diagnostic check fails (`audit`)
-- `--fail-on-waf-block` — exit `1` if live WAF blocks AI search bots (`audit`, `bots`)
-- `--strict` — exit `1` if `/llms.txt` is missing or non-compliant (`llms`)
-- `--save` — save shareable web report & SVG badge link (`audit`, `compare`)
-- `--no-fresh` — allow cached results within the 120s TTL (`audit`)
-- `--json` / `--markdown` — print raw JSON or GitHub-Flavored Markdown tables
-- `--origin <url>` — point to a custom/self-hosted GeoSeoTest instance (or set `GEOSEOTEST_ORIGIN`; also supported by standalone `geoseotest-mcp [--origin <url>]`)
+### Flags & Exit Codes
+
+| Flag | Commands | Behavior |
+| :--- | :--- | :--- |
+| `--min-score <0-100>` | `audit`, `bots`, `llms` | Exit `1` if score is below threshold. |
+| `--fail-on-error` | `audit` | Exit `1` if any diagnostic check reports `fail`. |
+| `--fail-on-waf-block` | `audit`, `bots` | Exit `1` if live HTTP probes detect WAF blocks on AI search bots. |
+| `--strict` | `llms` | Exit `1` if `/llms.txt` is missing or non-compliant. |
+| `--save` | `audit`, `compare` | Persist a link-only web report and live SVG badge URL. |
+| `--no-fresh` | `audit` | Allow cached responses within the 120s TTL. |
+| `--json` / `--markdown` | all | Output raw JSON or GitHub-Flavored Markdown tables. |
+| `--origin <url>` | all, `mcp` | Override API origin (default `https://geoseotest.com`; also reads `GEOSEOTEST_ORIGIN`). |
 
 Exit codes: `0` pass, `1` threshold/gate failed, `2` invalid input or network/API error.
 
 ---
 
-## 2. GitHub Action
+## 2. MCP Server
 
-Add a post-deploy or scheduled GEO & WAF check in `.github/workflows/geo-audit.yml`:
+Published on the **Official MCP Registry** as [`io.github.zxj0302/geoseotest-cli`](https://registry.modelcontextprotocol.io/v0.1/servers?search=geoseotest) and indexed on **[Glama](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli)**.
+
+### Client Setup
+
+**Claude Code:**
+
+```bash
+claude mcp add geoseotest -- npx -y geoseotest-cli mcp
+```
+
+**Cursor / Claude Desktop / Antigravity (`mcp.json` / `claude_desktop_config.json`):**
+
+```json
+{
+  "mcpServers": {
+    "geoseotest": {
+      "command": "npx",
+      "args": ["-y", "geoseotest-cli", "mcp"]
+    }
+  }
+}
+```
+
+**VS Code (`.vscode/mcp.json`):**
+
+```json
+{
+  "servers": {
+    "geoseotest": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "geoseotest-cli", "mcp"]
+    }
+  }
+}
+```
+
+*(You can also point `args` to `["-y", "github:zxj0302/geoseotest-cli", "mcp"]` or install as an Agent Skill via `npx skills add zxj0302/geoseotest-cli`.)*
+
+### MCP Tools
+
+| Tool | Required Args | Optional Args | Purpose |
+| :--- | :--- | :--- | :--- |
+| `geoseotest_audit` | `url` | `fresh` (bool, default `true`), `save` (bool) | Run a 16-check, 4-pillar GEO & Technical SEO audit with actionable Markdown output. |
+| `geoseotest_check_ai_bots` | `url` | — | Parse `robots.txt` for 22 bots and run 5 live HTTP probes to surface silent WAF `403`/`429` blocks. |
+| `geoseotest_validate_llms_txt` | `url` | — | Validate `/llms.txt` and `/llms-full.txt` structure, link hygiene, and token budget. |
+| `geoseotest_compare` | `urlA`, `urlB` | `save` (bool) | Compare two pages side by side across scores, crawler rules, schema, and citability. |
+
+### Glama MCP Directory
+
+This MCP server is listed on **[Glama](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli)**, where you can:
+
+- browse the server's 4 tools (`geoseotest_audit`, `geoseotest_check_ai_bots`, `geoseotest_validate_llms_txt`, `geoseotest_compare`) and check its quality score
+- inspect the server configuration and test it online using **[MCP Inspector](https://glama.ai/mcp/inspector)** before installing locally
+
+[![zxj0302/geoseotest-cli MCP server](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli/badges/score.svg)](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli)
+
+---
+
+## 3. GitHub Action
+
+Add a post-deploy or scheduled GEO & WAF gate in `.github/workflows/geo-audit.yml`:
 
 ```yaml
 name: GEO & AI Crawler Audit
@@ -94,52 +218,30 @@ jobs:
           fail-on-waf-block: "true"
 ```
 
-Outputs available via `${{ steps.geo.outputs.* }}`: `overall-score`, `technical-seo`, `ai-crawler-access`, `structured-data`, `content-citability`, `failing-checks`, `waf-mismatches` (total mismatches across all 5 probed bots), `ai-search-waf-blocks` (AI search bot blocks gated by `fail-on-waf-block`), `report-url`, `badge-url`.
+### Action Inputs & Outputs
+
+- **Inputs**: `url` (required), `command` (`audit` | `bots` | `llms`, default `audit`), `min-score` (`0`–`100`), `fail-on-error`, `fail-on-waf-block`, `save-report`, `fresh` (default `true`), `origin`.
+- **Outputs (`${{ steps.geo.outputs.* }}`)**: `overall-score`, `technical-seo`, `ai-crawler-access`, `structured-data`, `content-citability`, `failing-checks`, `waf-mismatches` (total mismatches across all 5 probed bots), `ai-search-waf-blocks` (AI search bot blocks gated by `fail-on-waf-block`), `report-url`, `badge-url`.
 
 ---
 
-## 3. MCP Server (Claude Code / Cursor / Claude Desktop / Antigravity)
+## Web Workbench & Free Tools
 
-Add to your MCP client configuration:
+Every CLI & MCP check pairs with the full free bilingual web platform at **[geoseotest.com](https://geoseotest.com/en)**:
 
-```json
-{
-  "mcpServers": {
-    "geoseotest": {
-      "command": "npx",
-      "args": ["-y", "geoseotest-cli", "mcp"]
-    }
-  }
-}
-```
-
-*(You can also point `args` to `["-y", "github:zxj0302/geoseotest-cli", "mcp"]`.)*
-
-Or install as an Agent Skill:
-
-```bash
-npx skills add zxj0302/geoseotest-cli
-```
-
-### Glama MCP Directory
-
-This MCP server is listed on **[Glama](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli)**, where you can:
-
-- browse the server's 4 tools (`geoseotest_audit`, `geoseotest_check_ai_bots`, `geoseotest_validate_llms_txt`, `geoseotest_compare`) and check its quality score
-- inspect the server configuration and test it online using **[MCP Inspector](https://glama.ai/mcp/inspector)** before installing locally
-
-[![zxj0302/geoseotest-cli MCP server](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli/badges/score.svg)](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli)
+- **[Public Sample Report & PDF Export](https://geoseotest.com/en/reports)** — preview a complete GEO & SEO audit report and download sample PDF, Markdown, CSV, or JSON output.
+- **[AI Bot & WAF Blocker Checker](https://geoseotest.com/en/tools/ai-bot-checker)** — live 22-bot + 5-probe WAF check with copyable Cloudflare WAF Skip rules.
+- **[Schema Markup Checker & JSON-LD Generator](https://geoseotest.com/en/tools/schema)** — inspect `@graph` entities and generate valid JSON-LD (`Organization`, `Person`, `Article`, `FAQPage`, `HowTo`, `Product`, `Review`, `SoftwareApplication`, `BreadcrumbList`).
+- **[Side-by-Side Page Comparison](https://geoseotest.com/en/compare)** — compare two URLs or raw HTML fixtures with prioritized action items.
+- **[Free JSON API & OpenAPI 3.1 Docs](https://geoseotest.com/en/api-docs)** — zero-key REST API documentation and `curl` quickstarts.
+- **[2026 30-Site AI Crawler & `/llms.txt` Benchmark](https://geoseotest.com/en/guides/ai-crawler-llms-txt-benchmark-2026)** — reproducible empirical study across 30 major websites.
 
 ---
 
 ## Rate Limits & Privacy
 
-- Public endpoint (`https://geoseotest.com`) allows **10 `POST` requests per minute per IP**.
-- Saved reports (`--save` / `save-report: true`) are strictly link-only (`noindex`), never listed publicly, and include a live SVG score badge endpoint (`/api/badge/:id.svg`).
-- Full web workbench, 15 standalone tools, 12 copy-paste config templates, and OpenAPI 3.1 docs: **[geoseotest.com/en/api-docs](https://geoseotest.com/en/api-docs)**.
-- Live AI Bot & WAF Checker: **[geoseotest.com/en/tools/ai-bot-checker](https://geoseotest.com/en/tools/ai-bot-checker)**.
-- Side-by-Side SEO / GEO Page Compare: **[geoseotest.com/en/compare](https://geoseotest.com/en/compare)**.
-- Empirical benchmark data: **[2026 30-Site AI Crawler & `/llms.txt` Benchmark](https://geoseotest.com/en/guides/ai-crawler-llms-txt-benchmark-2026)**.
+- Public endpoint (`https://geoseotest.com`) allows **10 `POST` requests per minute per IP** (`GET` read endpoints are exempt).
+- Saved reports (`--save` / `save-report: true`) use link-only 60-bit random IDs, return `Cache-Control: private, no-store` and `X-Robots-Tag: noindex, nofollow`, and are never listed publicly.
 
 ## License
 
