@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="gst-acc-light" x1="34" y1="16" x2="54" y2="53" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E06D44"/>
+      <stop offset="1" stop-color="#B84B24"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="#FAF7F2" stroke="#E5DDD1" stroke-width="2"/>
+  <g transform="translate(9, 9) scale(0.71875)">
+    <path fill="#181715" d="M 10 21 A 10 10 0 1 1 30 21 C 30 35 23 44 12 48 L 10 42 C 16 39 19 35 19.5 31 A 10 10 0 0 1 10 21 Z"/>
+    <path fill="url(#gst-acc-light)" d="M 54 43 A 10 10 0 1 1 34 43 C 34 29 41 20 52 16 L 54 22 C 48 25 45 29 44.5 33 A 10 10 0 0 1 54 43 Z"/>
+  </g>
+</svg>

@@ -1,20 +1,41 @@
+<div align="center">
+
+<a href="https://geoseotest.com/en">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/zxj0302/geoseotest-cli/main/assets/logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/zxj0302/geoseotest-cli/main/assets/logo-light.svg" />
+    <img src="https://raw.githubusercontent.com/zxj0302/geoseotest-cli/main/assets/logo-light.svg" alt="GeoSeoTest Logo" width="76" height="76" />
+  </picture>
+</a>
+
 # geoseotest-cli
 
-[![npm version](https://img.shields.io/npm/v/geoseotest-cli)](https://www.npmjs.com/package/geoseotest-cli)
-[![CI](https://github.com/zxj0302/geoseotest-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/zxj0302/geoseotest-cli/actions/workflows/ci.yml)
-[![Node.js](https://img.shields.io/node/v/geoseotest-cli)](https://nodejs.org)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
+**Deterministic GEO (Generative Engine Optimization) & Technical SEO diagnostics for your terminal, AI coding agents, and CI pipelines.**
+
+[![npm version](https://img.shields.io/npm/v/geoseotest-cli?style=flat-square&logo=npm&logoColor=white&color=CB3837)](https://www.npmjs.com/package/geoseotest-cli)
+[![CI](https://img.shields.io/github/actions/workflow/status/zxj0302/geoseotest-cli/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI)](https://github.com/zxj0302/geoseotest-cli/actions/workflows/ci.yml)
+[![Node.js](https://img.shields.io/node/v/geoseotest-cli?style=flat-square&logo=nodedotjs&logoColor=white&color=339933)](https://nodejs.org)
+[![Official MCP Registry](https://img.shields.io/badge/MCP-Official%20Registry-181715?style=flat-square&logo=modelcontextprotocol&logoColor=white)](https://registry.modelcontextprotocol.io/v0.1/servers?search=geoseotest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-C85A32?style=flat-square)](./LICENSE)
 [![zxj0302/geoseotest-cli MCP server](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli/badges/score.svg)](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli)
-
-Zero-dependency CLI, GitHub Action, stdio MCP server (`io.github.zxj0302/geoseotest-cli`), and Agent Skill for **[GeoSeoTest](https://geoseotest.com/en)** — deterministic **GEO (Generative Engine Optimization)** and **Technical SEO** diagnostics powered by live HTTP traces, 22-bot RFC 9309 `robots.txt` evaluation, 5 live WAF HTTP probes, `/llms.txt` validation, JSON-LD entity inspection, and passage citability scoring.
-
-**No sign-up, no external paid API keys, and zero runtime dependencies** (Node.js 20+ native `fetch`).
 
 [Web Workbench](https://geoseotest.com/en) · [Sample PDF Report](https://geoseotest.com/en/reports) · [OpenAPI 3.1 Docs](https://geoseotest.com/en/api-docs) · [30-Site Benchmark](https://geoseotest.com/en/guides/ai-crawler-llms-txt-benchmark-2026) · [Glama Listing](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli)
 
+<br />
+
+<a href="https://geoseotest.com/en">
+  <img src="https://raw.githubusercontent.com/zxj0302/geoseotest-cli/main/assets/banner.png" alt="geoseotest-cli — GEO & Technical SEO CLI, MCP Server & GitHub Action" width="100%" />
+</a>
+
+</div>
+
+Zero-dependency CLI, GitHub Action, stdio MCP server (`io.github.zxj0302/geoseotest-cli`), and Agent Skill for **[GeoSeoTest](https://geoseotest.com/en)** — powered by live HTTP traces, 22-bot RFC 9309 `robots.txt` evaluation, 5 live WAF HTTP probes, `/llms.txt` validation, JSON-LD entity inspection, and passage citability scoring.
+
+**No sign-up, no external paid API keys, and zero runtime dependencies** (Node.js 20+ native `fetch`).
+
 ---
 
-## Why GeoSeoTest?
+## 📊 Why GeoSeoTest?
 
 In our [2026 30-Site AI Crawler & `/llms.txt` Benchmark](https://geoseotest.com/en/guides/ai-crawler-llms-txt-benchmark-2026) (`29` reachable root domains), static `robots.txt` checks missed real edge issues:
 
@@ -26,7 +47,7 @@ In our [2026 30-Site AI Crawler & `/llms.txt` Benchmark](https://geoseotest.com/
 
 ---
 
-## Quick Start
+## ⚡ Quick Start
 
 Run directly with `npx` (no installation required):
 
@@ -72,7 +93,7 @@ Live HTTP Probes (3/3 AI search allowed; WAF mismatches: 0)
 
 ---
 
-## 1. CLI Usage
+## 💻 1. CLI Usage
 
 ### Commands
 
@@ -124,7 +145,7 @@ Exit codes: `0` pass, `1` threshold/gate failed, `2` invalid input or network/AP
 
 ---
 
-## 2. MCP Server
+## 🔌 2. MCP Server
 
 Published on the **Official MCP Registry** as [`io.github.zxj0302/geoseotest-cli`](https://registry.modelcontextprotocol.io/v0.1/servers?search=geoseotest) and indexed on **[Glama](https://glama.ai/mcp/servers/zxj0302/geoseotest-cli)**.
 
@@ -185,7 +206,7 @@ This MCP server is listed on **[Glama](https://glama.ai/mcp/servers/zxj0302/geos
 
 ---
 
-## 3. GitHub Action
+## 🤖 3. GitHub Action
 
 Add a post-deploy or scheduled GEO & WAF gate in `.github/workflows/geo-audit.yml`:
 
@@ -225,7 +246,7 @@ jobs:
 
 ---
 
-## Web Workbench & Free Tools
+## 🌐 Web Workbench & Free Tools
 
 Every CLI & MCP check pairs with the full free bilingual web platform at **[geoseotest.com](https://geoseotest.com/en)**:
 
@@ -238,11 +259,11 @@ Every CLI & MCP check pairs with the full free bilingual web platform at **[geos
 
 ---
 
-## Rate Limits & Privacy
+## 🔒 Rate Limits & Privacy
 
 - Public endpoint (`https://geoseotest.com`) allows **10 `POST` requests per minute per IP** (`GET` read endpoints are exempt).
 - Saved reports (`--save` / `save-report: true`) use link-only 60-bit random IDs, return `Cache-Control: private, no-store` and `X-Robots-Tag: noindex, nofollow`, and are never listed publicly.
 
-## License
+## 📄 License
 
 MIT

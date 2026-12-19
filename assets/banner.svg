@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" fill="none">
+  <defs>
+    <linearGradient id="cli-acc" x1="34" y1="16" x2="54" y2="53" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E06D44"/>
+      <stop offset="1" stop-color="#B84B24"/>
+    </linearGradient>
+    <clipPath id="term-clip">
+      <rect x="676" y="76" width="520" height="488" rx="18"/>
+    </clipPath>
+  </defs>
+
+  <!-- Warm Editorial Paper Canvas -->
+  <rect width="1280" height="640" fill="#FAF7F2"/>
+
+  <!-- Main Surface Card -->
+  <rect x="36" y="32" width="1208" height="576" rx="28" fill="#FFFFFF" stroke="#E8E1D6" stroke-width="2"/>
+
+  <!-- Left Column: Brand Lockup -->
+  <rect x="84" y="76" width="52" height="52" rx="14" fill="#FAF7F2" stroke="#E5DDD1" stroke-width="1.5"/>
+  <g transform="translate(91, 83) scale(0.59375)">
+    <path fill="#181715" d="M 10 21 A 10 10 0 1 1 30 21 C 30 35 23 44 12 48 L 10 42 C 16 39 19 35 19.5 31 A 10 10 0 0 1 10 21 Z"/>
+    <path fill="url(#cli-acc)" d="M 54 43 A 10 10 0 1 1 34 43 C 34 29 41 20 52 16 L 54 22 C 48 25 45 29 44.5 33 A 10 10 0 0 1 54 43 Z"/>
+  </g>
+  <text x="150" y="111" fill="#181715" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="28" font-weight="700" letter-spacing="-0.6">geoseotest-cli</text>
+
+  <rect x="358" y="86" width="142" height="32" rx="16" fill="#F5EDE6"/>
+  <text x="429" y="107" text-anchor="middle" fill="#C85A32" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="13.5" font-weight="700">Zero Deps · MIT</text>
+
+  <!-- Headline -->
+  <text x="84" y="210" fill="#181715" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="44" font-weight="700" letter-spacing="-1.0">GEO &amp; Technical SEO</text>
+  <text x="84" y="264" fill="#C85A32" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="44" font-weight="700" letter-spacing="-1.0">CLI, MCP &amp; CI Action</text>
+
+  <!-- Subtitle -->
+  <text x="84" y="314" fill="#6E655B" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="19.5" font-weight="400">Deterministic audits for AI crawlers, silent WAF</text>
+  <text x="84" y="344" fill="#6E655B" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="19.5" font-weight="400">blocks, /llms.txt, JSON-LD &amp; passage citability.</text>
+
+  <!-- 3 Feature Chips -->
+  <rect x="84" y="388" width="172" height="92" rx="14" fill="#FAF7F2" stroke="#E8E1D6" stroke-width="1.5"/>
+  <rect x="102" y="406" width="28" height="4" rx="2" fill="#C85A32"/>
+  <text x="102" y="437" fill="#181715" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="19" font-weight="700">22 AI Bots</text>
+  <text x="102" y="462" fill="#6E655B" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="13.5">+ 5 live WAF probes</text>
+
+  <rect x="270" y="388" width="172" height="92" rx="14" fill="#FAF7F2" stroke="#E8E1D6" stroke-width="1.5"/>
+  <rect x="288" y="406" width="28" height="4" rx="2" fill="#181715"/>
+  <text x="288" y="437" fill="#181715" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="19" font-weight="700">4 MCP Tools</text>
+  <text x="288" y="462" fill="#6E655B" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="13.5">Official MCP Registry</text>
+
+  <rect x="456" y="388" width="172" height="92" rx="14" fill="#FAF7F2" stroke="#E8E1D6" stroke-width="1.5"/>
+  <rect x="474" y="406" width="28" height="4" rx="2" fill="#C85A32"/>
+  <text x="474" y="437" fill="#181715" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="19" font-weight="700">CI Quality Gate</text>
+  <text x="474" y="462" fill="#6E655B" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="13.5">GitHub Action @v1</text>
+
+  <!-- Left Footer -->
+  <line x1="84" y1="514" x2="628" y2="514" stroke="#EDE6DB" stroke-width="1.5"/>
+  <circle cx="92" cy="548" r="5" fill="#C85A32"/>
+  <text x="108" y="554" fill="#181715" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="700">npx geoseotest-cli &lt;url&gt;</text>
+  <text x="628" y="554" text-anchor="end" fill="#8C8277" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="16" font-weight="500">geoseotest.com</text>
+
+  <!-- Right Column: Dark Terminal Window -->
+  <g clip-path="url(#term-clip)">
+    <rect x="676" y="76" width="520" height="488" fill="#181715"/>
+    <!-- Window Titlebar -->
+    <rect x="676" y="76" width="520" height="42" fill="#23201D"/>
+    <circle cx="702" cy="97" r="5.5" fill="#E06D44"/>
+    <circle cx="722" cy="97" r="5.5" fill="#D9A05B"/>
+    <circle cx="742" cy="97" r="5.5" fill="#6EA87A"/>
+    <text x="1172" y="102" text-anchor="end" fill="#8F867C" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5">geoseotest-cli</text>
+
+    <!-- Command -->
+    <text x="702" y="150" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14"><tspan fill="#EE855D">$</tspan><tspan dx="8" fill="#FAF7F2">npx geoseotest-cli https://geoseotest.com/en</tspan></text>
+
+    <!-- Summary Header -->
+    <text x="702" y="186" fill="#A89F94" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">GeoSeoTest Audit · HTTP 200 · 16 checks</text>
+    <rect x="1076" y="167" width="96" height="28" rx="8" fill="#23372A"/>
+    <text x="1124" y="186" text-anchor="middle" fill="#80DF9B" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700">97 / 100</text>
+
+    <!-- 4 Pillar Score Bars -->
+    <text x="702" y="226" fill="#D9D2C8" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">Technical SEO</text>
+    <rect x="868" y="215" width="240" height="10" rx="5" fill="#2C2925"/>
+    <rect x="868" y="215" width="240" height="10" rx="5" fill="#80DF9B"/>
+    <text x="1172" y="226" text-anchor="end" fill="#FAF7F2" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="700">100</text>
+
+    <text x="702" y="256" fill="#D9D2C8" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">AI Crawler Access</text>
+    <rect x="868" y="245" width="240" height="10" rx="5" fill="#2C2925"/>
+    <rect x="868" y="245" width="240" height="10" rx="5" fill="#80DF9B"/>
+    <text x="1172" y="256" text-anchor="end" fill="#FAF7F2" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="700">100</text>
+
+    <text x="702" y="286" fill="#D9D2C8" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">Structured Data</text>
+    <rect x="868" y="275" width="240" height="10" rx="5" fill="#2C2925"/>
+    <rect x="868" y="275" width="216" height="10" rx="5" fill="#EE855D"/>
+    <text x="1172" y="286" text-anchor="end" fill="#FAF7F2" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="700">90</text>
+
+    <text x="702" y="316" fill="#D9D2C8" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">Content Citability</text>
+    <rect x="868" y="305" width="240" height="10" rx="5" fill="#2C2925"/>
+    <rect x="868" y="305" width="230" height="10" rx="5" fill="#80DF9B"/>
+    <text x="1172" y="316" text-anchor="end" fill="#FAF7F2" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="700">96</text>
+
+    <!-- Divider -->
+    <line x1="702" y1="344" x2="1172" y2="344" stroke="#2D2A26" stroke-width="1.5"/>
+
+    <!-- Live HTTP Probes Block -->
+    <text x="702" y="374" fill="#A89F94" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">Live WAF Probes (5/5 OK · mismatches: 0)</text>
+
+    <text x="702" y="404" fill="#FAF7F2" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">OAI-SearchBot</text>
+    <text x="890" y="404" fill="#9E958A" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">robots=allow</text>
+    <text x="1172" y="404" text-anchor="end" fill="#80DF9B" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">HTTP 200</text>
+
+    <text x="702" y="428" fill="#FAF7F2" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">PerplexityBot</text>
+    <text x="890" y="428" fill="#9E958A" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">robots=allow</text>
+    <text x="1172" y="428" text-anchor="end" fill="#80DF9B" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">HTTP 200</text>
+
+    <text x="702" y="452" fill="#FAF7F2" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">Claude-SearchBot</text>
+    <text x="890" y="452" fill="#9E958A" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">robots=allow</text>
+    <text x="1172" y="452" text-anchor="end" fill="#80DF9B" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">HTTP 200</text>
+
+    <text x="702" y="476" fill="#FAF7F2" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">GPTBot</text>
+    <text x="890" y="476" fill="#9E958A" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">robots=allow</text>
+    <text x="1172" y="476" text-anchor="end" fill="#80DF9B" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">HTTP 200</text>
+
+    <text x="702" y="500" fill="#FAF7F2" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">Googlebot</text>
+    <text x="890" y="500" fill="#9E958A" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">robots=allow</text>
+    <text x="1172" y="500" text-anchor="end" fill="#80DF9B" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">HTTP 200</text>
+
+    <!-- Bottom Terminal Status -->
+    <rect x="676" y="524" width="520" height="40" fill="#201D1A"/>
+    <text x="702" y="549" fill="#80DF9B" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="700">PASS · 16 pass / 0 warn / 0 fail</text>
+    <text x="1172" y="549" text-anchor="end" fill="#9E958A" font-family="SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5">exit 0</text>
+  </g>
+  <rect x="676" y="76" width="520" height="488" rx="18" stroke="#2D2A26" stroke-width="1.5"/>
+</svg>
