@@ -574,8 +574,32 @@ describe("geoseotest-cli unit & integration tests", () => {
     assert.equal(badBool.result.isError, true);
     assert.match(badBool.result.content[0].text, /Invalid boolean/);
 
+    const initDefault = await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "initialize" }, { origin });
+    assert.equal(initDefault.result.protocolVersion, "2025-03-26");
+
+    const initLegacy = await handleMcpRequest(
+      { jsonrpc: "2.0", id: 101, method: "initialize", params: { protocolVersion: "2024-11-05" } },
+      { origin },
+    );
+    assert.equal(initLegacy.result.protocolVersion, "2024-11-05");
+
     const listRes = await handleMcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { origin });
     assert.equal(listRes.result.tools.length, 4);
+    for (const tool of listRes.result.tools) {
+      assert.equal(typeof tool.annotations?.readOnlyHint, "boolean", `${tool.name} readOnlyHint`);
+      assert.equal(typeof tool.annotations?.destructiveHint, "boolean", `${tool.name} destructiveHint`);
+      assert.equal(typeof tool.annotations?.idempotentHint, "boolean", `${tool.name} idempotentHint`);
+      assert.equal(typeof tool.annotations?.openWorldHint, "boolean", `${tool.name} openWorldHint`);
+      assert.equal(tool.annotations.destructiveHint, false, `${tool.name} non-destructive`);
+      assert.equal(tool.annotations.openWorldHint, true, `${tool.name} open-world`);
+    }
+    const byName = Object.fromEntries(listRes.result.tools.map((t) => [t.name, t]));
+    assert.equal(byName.geoseotest_check_ai_bots.annotations.readOnlyHint, true);
+    assert.equal(byName.geoseotest_check_ai_bots.annotations.idempotentHint, true);
+    assert.equal(byName.geoseotest_validate_llms_txt.annotations.readOnlyHint, true);
+    assert.equal(byName.geoseotest_validate_llms_txt.annotations.idempotentHint, true);
+    assert.equal(byName.geoseotest_audit.annotations.readOnlyHint, false);
+    assert.equal(byName.geoseotest_compare.annotations.readOnlyHint, false);
 
     const botsRes = await handleMcpRequest(
       { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "geoseotest_check_ai_bots", arguments: { url: "blocked.example" } } },

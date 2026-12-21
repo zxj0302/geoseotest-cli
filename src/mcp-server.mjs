@@ -13,11 +13,25 @@ import {
   formatLlmsMarkdown,
 } from "./formatters.mjs";
 
+export const SUPPORTED_PROTOCOL_VERSIONS = new Set([
+  "2024-11-05",
+  "2025-03-26",
+  "2025-06-18",
+]);
+const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
+
 export const TOOLS = [
   {
     name: "geoseotest_audit",
     description:
       "Run a full deterministic GEO & Technical SEO audit on a URL across HTTP/TTFB, 22 AI crawlers + 5 live WAF probes, /llms.txt, JSON-LD entity graphs, and passage citability.",
+    annotations: {
+      title: "GEO & Technical SEO Page Audit",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -41,6 +55,13 @@ export const TOOLS = [
     name: "geoseotest_check_ai_bots",
     description:
       "Inspect robots.txt RFC 9309 rules for 22 AI & search bots and run 5 live HTTP probes (OAI-SearchBot, PerplexityBot, Claude-SearchBot, GPTBot, Googlebot) to detect silent edge WAF 403/429 blocks.",
+    annotations: {
+      title: "AI Crawler robots.txt & Live WAF Probe",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -56,6 +77,13 @@ export const TOOLS = [
     name: "geoseotest_validate_llms_txt",
     description:
       "Validate a site's /llms.txt (and companion /llms-full.txt) against llmstxt.org conventions, checking H1/blockquote structure, link hygiene, and token count.",
+    annotations: {
+      title: "/llms.txt & /llms-full.txt Validator",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -71,6 +99,13 @@ export const TOOLS = [
     name: "geoseotest_compare",
     description:
       "Compare two URLs side by side across Overall, Technical SEO, AI Crawler Access, Structured Data, and Content Citability scores.",
+    annotations: {
+      title: "Side-by-Side Page GEO & SEO Comparison",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -113,13 +148,20 @@ export async function handleMcpRequest(msg, options = {}) {
 
   try {
     switch (msg.method) {
-      case "initialize":
+      case "initialize": {
         if (isNotification) return null;
+        const requestedVersion =
+          msg.params && typeof msg.params === "object" && typeof msg.params.protocolVersion === "string"
+            ? msg.params.protocolVersion.trim()
+            : "";
+        const negotiatedVersion = SUPPORTED_PROTOCOL_VERSIONS.has(requestedVersion)
+          ? requestedVersion
+          : DEFAULT_PROTOCOL_VERSION;
         return {
           jsonrpc: "2.0",
           id,
           result: {
-            protocolVersion: "2024-11-05",
+            protocolVersion: negotiatedVersion,
             capabilities: { tools: {} },
             serverInfo: {
               name: "geoseotest-mcp",
@@ -127,6 +169,7 @@ export async function handleMcpRequest(msg, options = {}) {
             },
           },
         };
+      }
 
       case "ping":
         if (isNotification) return null;
