@@ -17,12 +17,12 @@
     "url": "https://github.com/zxj0302/geoseotest-cli",
     "source": "github"
   },
-  "version": "1.0.10",
+  "version": "1.0.11",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "geoseotest-cli",
-      "version": "1.0.10",
+      "version": "1.0.11",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
